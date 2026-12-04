@@ -172,6 +172,7 @@ export function createTaskDetailScreen(
   const heading = createSectionHeading({ title: '' });
   const settledBody = BodyCopy({ children: '' });
   const settledCard = ContentCard({ children: settledBody });
+  const settledConflict = BodyCopy({ children: '', tone: 'error', live: true });
   const handleNoteChange = (next: string) => {
     if (next === note) return;
     note = next;
@@ -218,10 +219,9 @@ export function createTaskDetailScreen(
 
     if (settled) {
       settledBody.textContent = task.note;
-      if (showingSettled !== true) {
-        showingSettled = true;
-        setChildren(formBody, settledCard);
-      }
+      settledConflict.textContent = resource.failure ? failureMessage(resource.failure) : '';
+      setChildren(formBody, settledCard, resource.failure ? settledConflict : null);
+      showingSettled = true;
       return;
     }
 

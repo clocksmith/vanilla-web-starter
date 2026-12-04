@@ -314,7 +314,7 @@ describe('@vanilla-web-starter/dom (pure imperative)', () => {
     expect(document.body.children.length).toBe(beforeCount);
   });
 
-  it('clears pending signal flushers when batch throws and continues remaining flushers on subscriber error', () => {
+  it('flushes changed signals even when batch body throws and continues past throwing subscribers', () => {
     const sigA = createSignal(0);
     const sigB = createSignal(0);
     const seenA: number[] = [];
@@ -328,7 +328,7 @@ describe('@vanilla-web-starter/dom (pure imperative)', () => {
         throw new Error('batch body failed');
       }),
     ).toThrow('batch body failed');
-    expect(seenA).toEqual([]);
+    expect(seenA).toEqual([1]);
 
     sigA.subscribe(() => {
       throw new Error('listener boom');

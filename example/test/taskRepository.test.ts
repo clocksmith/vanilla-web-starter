@@ -288,6 +288,41 @@ describe('SessionTaskRepository edge cases', () => {
     lateApi.writeResponse.resolve(task({ revision: 9, completed: true }));
     await expect(pendingWrite).rejects.toMatchObject({ kind: 'sessionExpired' });
 
+    // Refresh observing someone else's completion clears needsRetry and records conflict.
+    let loseNext = true;
+    let externalTask: Task | null = null;
+    const baseApi = server.forAccount({ accountId: 'A' });
+    const conflictRepo = new SessionTaskRepository({
+      session: coordinator.state.session!,
+      api: {
+        list: baseApi.list,
+        read: async (id) => externalTask ?? baseApi.read(id),
+        complete: async (id, req) => {
+          if (loseNext) {
+            loseNext = false;
+            throw new AppFailure('unavailable');
+          }
+          return baseApi.complete(id, req);
+        },
+      },
+      newOperationId: () => 'op-external-conflict',
+    });
+    await conflictRepo.refresh('2');
+    await expect(conflictRepo.complete('2', 'My note')).rejects.toMatchObject({
+      kind: 'unavailable',
+    });
+    expect(conflictRepo.snapshot('2').needsRetry).toBe(true);
+    externalTask = task({
+      id: '2',
+      revision: 9,
+      versionToken: 'v9',
+      completed: true,
+      note: 'Completed by someone else',
+    });
+    await conflictRepo.refresh('2');
+    expect(conflictRepo.snapshot('2').needsRetry).toBe(false);
+    expect(conflictRepo.snapshot('2').failure).toBe('conflict');
+
     await coordinator.dispose();
   });
 });

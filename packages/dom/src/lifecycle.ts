@@ -116,30 +116,28 @@ const pendingFlushers = new Set<() => void>();
 /** Coalesces signal notifications inside `fn` so subscribers run once per signal at the outermost exit. */
 export function batch(fn: () => void): void {
   batchDepth += 1;
-  let succeeded = false;
+  let bodyFailed = false;
   try {
     fn();
-    succeeded = true;
+  } catch (error) {
+    bodyFailed = true;
+    throw error;
   } finally {
     batchDepth -= 1;
     if (batchDepth === 0) {
-      if (!succeeded) {
+      let firstError: unknown = undefined;
+      while (pendingFlushers.size > 0) {
+        const wave = [...pendingFlushers];
         pendingFlushers.clear();
-      } else {
-        let firstError: unknown = undefined;
-        while (pendingFlushers.size > 0) {
-          const wave = [...pendingFlushers];
-          pendingFlushers.clear();
-          for (const flush of wave) {
-            try {
-              flush();
-            } catch (error) {
-              if (firstError === undefined) firstError = error;
-            }
+        for (const flush of wave) {
+          try {
+            flush();
+          } catch (error) {
+            if (firstError === undefined) firstError = error;
           }
         }
-        if (firstError !== undefined) throw firstError;
       }
+      if (!bodyFailed && firstError !== undefined) throw firstError;
     }
   }
 }
