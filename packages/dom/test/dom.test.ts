@@ -104,6 +104,53 @@ describe('@vanilla-web-starter/dom (pure imperative)', () => {
     expect(seen).toEqual([1]);
   });
 
+  it('supports extended HTML properties (range/checkbox/details/link/capture) cleanly', () => {
+    const phases: string[] = [];
+    const childBtn = el(
+      'button',
+      {
+        type: 'button',
+        on: { click: () => phases.push('bubble') },
+      },
+      'tap',
+    );
+    const host = el(
+      'div',
+      {
+        popover: 'manual',
+        onCapture: { click: () => phases.push('capture') },
+      },
+      childBtn,
+    );
+    document.body.appendChild(host);
+    childBtn.click();
+    expect(phases).toEqual(['capture', 'bubble']);
+    expect(host.getAttribute('popover')).toBe('manual');
+
+    const range = el('input', { type: 'range', min: 10, max: 200, step: 5, value: 150 });
+    expect(range.min).toBe('10');
+    expect(range.max).toBe('200');
+    expect(range.step).toBe('5');
+    expect(range.value).toBe('150');
+
+    const check = el('input', { type: 'checkbox', checked: true, name: 'agree', required: true });
+    expect(check.checked).toBe(true);
+    expect(check.name).toBe('agree');
+    expect(check.required).toBe(true);
+
+    const details = el('details', { open: true }, el('summary', null, 'Info'));
+    expect(details.open).toBe(true);
+
+    const link = el(
+      'a',
+      { href: '#x', target: '_blank', rel: 'noopener', download: 'a.json' },
+      'get',
+    );
+    expect(link.getAttribute('href')).toBe('#x');
+    expect(link.target).toBe('_blank');
+    expect(link.download).toBe('a.json');
+  });
+
   it('coalesces signal updates inside batch()', () => {
     const a = createSignal('a0');
     const b = createSignal('b0');

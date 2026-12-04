@@ -6,6 +6,7 @@
 export const SVG_NS = 'http://www.w3.org/2000/svg';
 
 export type DomChild = Node | string | number | boolean | null | undefined | readonly DomChild[];
+export type Child = DomChild;
 
 export type EventMap = HTMLElementEventMap;
 
@@ -20,6 +21,9 @@ export type CommonElementProps<E extends Element> = {
   readonly on?: {
     readonly [K in keyof EventMap]?: (event: EventMap[K]) => void;
   };
+  readonly onCapture?: {
+    readonly [K in keyof EventMap]?: (event: EventMap[K]) => void;
+  };
   readonly ref?: (element: E) => void;
 };
 
@@ -27,14 +31,46 @@ export type ElementProps<K extends keyof HTMLElementTagNameMap> = CommonElementP
   HTMLElementTagNameMap[K]
 > & {
   readonly type?: string;
+  readonly name?: string;
   readonly htmlFor?: string;
   readonly placeholder?: string;
-  readonly value?: string;
+  readonly value?: string | number;
+  readonly checked?: boolean;
   readonly rows?: number;
+  readonly cols?: number;
+  readonly size?: number;
   readonly disabled?: boolean;
   readonly readOnly?: boolean;
+  readonly required?: boolean;
+  readonly multiple?: boolean;
+  readonly open?: boolean;
+  readonly inert?: boolean;
   readonly hidden?: boolean;
   readonly title?: string;
+  readonly accept?: string;
+  readonly autoComplete?: string;
+  readonly enterKeyHint?: string;
+  readonly inputMode?: string;
+  readonly spellCheck?: boolean;
+  readonly min?: string | number;
+  readonly max?: string | number;
+  readonly step?: string | number;
+  readonly maxLength?: number;
+  readonly minLength?: number;
+  readonly href?: string;
+  readonly target?: string;
+  readonly rel?: string;
+  readonly download?: string;
+  readonly src?: string;
+  readonly alt?: string;
+  readonly dateTime?: string;
+  readonly scope?: string;
+  readonly colSpan?: number;
+  readonly rowSpan?: number;
+  readonly width?: string | number;
+  readonly height?: string | number;
+  readonly popover?: '' | 'auto' | 'manual';
+  readonly popoverTarget?: string;
 };
 
 let idCounter = 0;
@@ -175,6 +211,79 @@ function applyCommonProps<E extends Element>(node: E, props: CommonElementProps<
       }
     }
   }
+  if (props.onCapture) {
+    for (const [eventName, handler] of Object.entries(props.onCapture)) {
+      if (typeof handler === 'function') {
+        node.addEventListener(eventName, handler as EventListener, { capture: true });
+      }
+    }
+  }
+}
+
+const ORDERED_ELEMENT_PROPS = [
+  'type',
+  'min',
+  'max',
+  'step',
+  'name',
+  'htmlFor',
+  'placeholder',
+  'rows',
+  'cols',
+  'size',
+  'disabled',
+  'readOnly',
+  'required',
+  'multiple',
+  'open',
+  'inert',
+  'hidden',
+  'title',
+  'accept',
+  'autoComplete',
+  'enterKeyHint',
+  'inputMode',
+  'maxLength',
+  'minLength',
+  'href',
+  'target',
+  'rel',
+  'download',
+  'src',
+  'alt',
+  'dateTime',
+  'scope',
+  'colSpan',
+  'rowSpan',
+  'width',
+  'height',
+  'checked',
+  'value',
+] as const;
+
+const PROP_DOM_ALIASES: Readonly<Record<string, string>> = {
+  autoComplete: 'autocomplete',
+  spellCheck: 'spellcheck',
+};
+
+function applyElementProps<K extends keyof HTMLElementTagNameMap>(
+  node: HTMLElementTagNameMap[K],
+  props: ElementProps<K>,
+): void {
+  const bag = node as unknown as Record<string, unknown>;
+  const input = props as unknown as Record<string, unknown>;
+  for (const key of ORDERED_ELEMENT_PROPS) {
+    const val = input[key];
+    if (val === undefined) continue;
+    const domKey = PROP_DOM_ALIASES[key] ?? key;
+    if (key === 'value') bag[domKey] = String(val);
+    else bag[domKey] = val;
+  }
+  if (props.spellCheck !== undefined)
+    setAttr(node, 'spellcheck', props.spellCheck ? 'true' : 'false');
+  if (props.popover !== undefined)
+    setAttr(node, 'popover', props.popover === '' ? '' : props.popover);
+  if (props.popoverTarget !== undefined) setAttr(node, 'popovertarget', props.popoverTarget);
 }
 
 /**
@@ -188,30 +297,7 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 ): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
   if (props) {
-    if (props.title !== undefined) node.title = props.title;
-    if (props.hidden !== undefined) node.hidden = props.hidden;
-    if (props.type !== undefined && 'type' in node) {
-      (node as HTMLButtonElement | HTMLInputElement).type = props.type;
-    }
-    if (props.htmlFor !== undefined && node instanceof HTMLLabelElement) {
-      node.htmlFor = props.htmlFor;
-    }
-    if (props.placeholder !== undefined && 'placeholder' in node) {
-      (node as HTMLInputElement | HTMLTextAreaElement).placeholder = props.placeholder;
-    }
-    if (props.rows !== undefined && node instanceof HTMLTextAreaElement) {
-      node.rows = props.rows;
-    }
-    if (props.disabled !== undefined && 'disabled' in node) {
-      (node as HTMLButtonElement | HTMLInputElement | HTMLTextAreaElement).disabled =
-        props.disabled;
-    }
-    if (props.readOnly !== undefined && 'readOnly' in node) {
-      (node as HTMLInputElement | HTMLTextAreaElement).readOnly = props.readOnly;
-    }
-    if (props.value !== undefined && 'value' in node) {
-      (node as HTMLInputElement | HTMLTextAreaElement).value = props.value;
-    }
+    applyElementProps(node, props);
     applyCommonProps(node, props);
     props.ref?.(node);
   }
