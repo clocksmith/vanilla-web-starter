@@ -260,4 +260,23 @@ describe('@vanilla-web-starter/dom (pure imperative)', () => {
     setChildren(slot, input, sibling);
     expect(document.activeElement).toBe(input);
   });
+
+  it('runs remaining scope cleanups even when one throws and rethrows the first error', () => {
+    const scope = createScope();
+    const order: string[] = [];
+    scope.onCleanup(() => {
+      order.push('first');
+    });
+    scope.onCleanup(() => {
+      order.push('throwing');
+      throw new Error('cleanup boom');
+    });
+    scope.onCleanup(() => {
+      order.push('last');
+    });
+
+    expect(() => scope.dispose()).toThrow('cleanup boom');
+    expect(order).toEqual(['last', 'throwing', 'first']);
+    expect(() => scope.dispose()).not.toThrow();
+  });
 });
