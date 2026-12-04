@@ -19,6 +19,8 @@ export function createActionButton(initial: ActionButtonProps): ActionButtonHand
   const button = el('button', {
     type: 'button',
     className: 'ui-button ui-button-primary',
+    // Keep the live region present before the label flips to pendingLabel.
+    attrs: { 'aria-live': 'polite' },
     on: {
       click: () => {
         currentPress?.();
@@ -29,8 +31,6 @@ export function createActionButton(initial: ActionButtonProps): ActionButtonHand
   const update = ({ label, pendingLabel, onPress, pending = false }: ActionButtonProps) => {
     currentPress = onPress;
     button.disabled = pending || !onPress;
-    // Announces the change to "Saving" without moving focus.
-    setAttr(button, 'aria-live', pending ? 'polite' : undefined);
     setAttr(button, 'aria-busy', pending || undefined);
     button.textContent = pending ? pendingLabel : label;
   };

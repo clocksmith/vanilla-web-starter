@@ -32,26 +32,32 @@ type Route = { readonly name: 'list' } | { readonly name: 'detail'; readonly tas
 export function createStarterApp(scope: Scope, services: AppServices): HTMLDivElement {
   const commands = createSessionCommands(services.coordinator);
 
+  // Create the notice host before SessionGate so an already-ready session never hits TDZ on `notify`.
+  const { element: noticeRegion, notify } = createNoticeHost(scope);
   const gate = createSessionGate(scope, services.coordinator.state, {
     signedOut: () => createSignIn(commands, false),
     transitioning: () =>
-      PageSurface({ title: Strings.title, children: BodyCopy({ children: Strings.switching }) }),
+      PageSurface({
+        title: Strings.title,
+        children: BodyCopy({ children: Strings.switching, live: true }),
+      }),
     failure: () => createSignIn(commands, true),
     ready: (session, sessionScope) =>
       createSessionRoutes(sessionScope, { session, services, commands, notify }),
   });
 
-  const { element: noticeElement, notify } = createNoticeHost(scope, { children: gate.element });
-
   scope.subscribe(
     (listener) => services.coordinator.subscribe(listener),
-    () => gate.update(services.coordinator.state),
+    () => {
+      notify('');
+      gate.update(services.coordinator.state);
+    },
   );
 
   return UiTheme({
     seedColor: branding.seedColor,
     fontFamily: branding.fontFamily,
-    children: noticeElement,
+    children: [gate.element, noticeRegion],
   });
 }
 
@@ -140,7 +146,7 @@ function createSignIn(commands: SessionCommands, failed: boolean): HTMLDivElemen
       ContentCard({
         children: [
           SectionHeading({ title: Strings.chooseAccount }),
-          failed ? BodyCopy({ children: Strings.sessionFailure }) : null,
+          failed ? BodyCopy({ children: Strings.sessionFailure, tone: 'error', live: true }) : null,
           ActionGroup({
             children: [
               ActionButton({

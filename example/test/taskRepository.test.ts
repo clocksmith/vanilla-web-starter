@@ -231,3 +231,63 @@ describe('MemoryTaskServer', () => {
     ).rejects.toMatchObject({ kind: 'conflict' });
   });
 });
+
+describe('SessionTaskRepository edge cases', () => {
+  it('resolves needsRetry on refresh, clears inFlight on close, and handles initial refreshList race', async () => {
+    const coordinator = new SessionCoordinator();
+    await coordinator.activate({ accountId: 'A' });
+    const server = new MemoryTaskServer({ latencyMs: 0 });
+    const repo = new SessionTaskRepository({
+      session: coordinator.state.session!,
+      api: server.forAccount({ accountId: 'A' }),
+      newOperationId: () => 'op-lost',
+      diagnostics: coordinator.diagnostics,
+    });
+    await repo.refreshList();
+    server.simulateNextCompletion({ accountId: 'A' }, 'loseResponse');
+    await expect(repo.complete('1', 'Stored note')).rejects.toMatchObject({ kind: 'unavailable' });
+
+    expect(repo.snapshot('1').needsRetry).toBe(true);
+    expect(repo.snapshot('1').pendingNote).toBe('Stored note');
+    await repo.refresh('1');
+    expect(repo.snapshot('1').task?.completed).toBe(true);
+    expect(repo.snapshot('1').needsRetry).toBe(false);
+    expect(repo.snapshot('1').pendingNote).toBeUndefined();
+
+    // Concurrent initial refreshList + write should still mark list loaded.
+    const api = new ControlledApi();
+    const raceRepo = new SessionTaskRepository({
+      session: coordinator.state.session!,
+      api,
+      newOperationId: () => 'op-race',
+    });
+    const listPromise = raceRepo.refreshList();
+    await raceRepo.refresh('1');
+    const writePromise = raceRepo.complete('1', 'First');
+    api.writeResponse.resolve(
+      task({ revision: 8, versionToken: 'v8', completed: true, note: 'First' }),
+    );
+    await writePromise;
+    api.listResponse.resolve([task(), task({ id: '2', title: 'Second', revision: 1 })]);
+    await listPromise;
+    expect(raceRepo.listSnapshot().loaded).toBe(true);
+    expect(raceRepo.listSnapshot().tasks.map((item) => item.task?.id)).toEqual(['1', '2']);
+
+    // Closing clears any in-flight completion state immediately.
+    const lateApi = new ControlledApi();
+    const closingRepo = new SessionTaskRepository({
+      session: coordinator.state.session!,
+      api: lateApi,
+      newOperationId: () => 'op-close',
+    });
+    await closingRepo.refresh('1');
+    const pendingWrite = closingRepo.complete('1', 'In flight');
+    expect(closingRepo.snapshot('1').pending).toBe(true);
+    closingRepo.close();
+    expect(closingRepo.snapshot('1').pending).toBe(false);
+    lateApi.writeResponse.resolve(task({ revision: 9, completed: true }));
+    await expect(pendingWrite).rejects.toMatchObject({ kind: 'sessionExpired' });
+
+    await coordinator.dispose();
+  });
+});

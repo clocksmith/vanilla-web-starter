@@ -4,6 +4,7 @@
   "private": true,
   "description": "Zero-dependency imperative DOM builders, deterministic cleanup scopes, and minimal reactive signals.",
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

@@ -1,4 +1,11 @@
-import { el, nextId, setChildren, type DomChild } from '@vanilla-web-starter/dom';
+import {
+  el,
+  nextId,
+  setAttr,
+  setChildren,
+  setInputValue,
+  type DomChild,
+} from '@vanilla-web-starter/dom';
 import { ContentArea } from './theme.js';
 
 /** Ordinary page structure. Feature code supplies content, never layout values. */
@@ -27,50 +34,93 @@ export function ActionGroup({ children }: { readonly children: DomChild }): HTML
   return el('div', { className: 'ui-action-group' }, children);
 }
 
-/** A low-emphasis action. Omit `onPress` to disable it. */
-export function SecondaryAction({
-  label,
-  onPress,
-}: {
+export type SecondaryActionProps = {
   readonly label: string;
   readonly onPress?: (() => void) | undefined;
-}): HTMLButtonElement {
-  return el(
-    'button',
-    {
-      type: 'button',
-      className: 'ui-button ui-button-text',
-      disabled: !onPress,
-      ...(onPress ? { on: { click: () => onPress() } } : {}),
+};
+
+export type SecondaryActionHandle = {
+  readonly element: HTMLButtonElement;
+  update(props: SecondaryActionProps): void;
+};
+
+/** A low-emphasis action whose label and press handler update in place. Omit `onPress` to disable it. */
+export function createSecondaryAction(initial: SecondaryActionProps): SecondaryActionHandle {
+  let currentPress = initial.onPress;
+  const button = el('button', {
+    type: 'button',
+    className: 'ui-button ui-button-text',
+    on: {
+      click: () => {
+        currentPress?.();
+      },
     },
-    label,
-  );
+  });
+  const update = ({ label, onPress }: SecondaryActionProps) => {
+    currentPress = onPress;
+    button.textContent = label;
+    button.disabled = !onPress;
+  };
+  update(initial);
+  return { element: button, update };
 }
 
-export function SectionHeading({
-  title,
-  eyebrow,
-  description,
-}: {
+/** A low-emphasis action. Omit `onPress` to disable it. */
+export function SecondaryAction(props: SecondaryActionProps): HTMLButtonElement {
+  return createSecondaryAction(props).element;
+}
+
+export type SectionHeadingProps = {
   readonly title: string;
   readonly eyebrow?: string;
   readonly description?: string;
-}): HTMLDivElement {
-  return el(
-    'div',
-    { className: 'ui-heading' },
-    eyebrow ? el('p', { className: 'ui-eyebrow' }, eyebrow) : null,
-    el('h2', { className: 'ui-heading-title' }, title),
-    description ? el('p', { className: 'ui-heading-description' }, description) : null,
-  );
+};
+
+export type SectionHeadingHandle = {
+  readonly element: HTMLDivElement;
+  update(props: SectionHeadingProps): void;
+};
+
+export function createSectionHeading(initial: SectionHeadingProps): SectionHeadingHandle {
+  const eyebrowEl = el('p', { className: 'ui-eyebrow' });
+  const titleEl = el('h2', { className: 'ui-heading-title' });
+  const descriptionEl = el('p', { className: 'ui-heading-description' });
+  const root = el('div', { className: 'ui-heading' });
+  const update = ({ title, eyebrow, description }: SectionHeadingProps) => {
+    eyebrowEl.textContent = eyebrow ?? '';
+    titleEl.textContent = title;
+    descriptionEl.textContent = description ?? '';
+    setChildren(root, eyebrow ? eyebrowEl : null, titleEl, description ? descriptionEl : null);
+  };
+  update(initial);
+  return { element: root, update };
+}
+
+export function SectionHeading(props: SectionHeadingProps): HTMLDivElement {
+  return createSectionHeading(props).element;
 }
 
 export function ContentCard({ children }: { readonly children: DomChild }): HTMLDivElement {
   return el('div', { className: 'ui-card ui-card-padded' }, Section({ children }));
 }
 
-export function BodyCopy({ children }: { readonly children: string }): HTMLParagraphElement {
-  return el('p', { className: 'ui-body' }, children);
+export function BodyCopy({
+  children,
+  tone = 'default',
+  live = false,
+}: {
+  readonly children: string;
+  readonly tone?: 'default' | 'error';
+  readonly live?: boolean;
+}): HTMLParagraphElement {
+  return el(
+    'p',
+    {
+      className: tone === 'error' ? 'ui-error' : 'ui-body',
+      ...(live ? { role: tone === 'error' ? 'alert' : 'status' } : {}),
+    },
+    children,
+  );
 }
 
 export type ActionTileProps = {
@@ -119,18 +169,28 @@ export function createActionTile(initial: ActionTileProps): ActionTileHandle {
   return { element: button, update };
 }
 
-export function ActionTile(props: ActionTileProps): HTMLButtonElement {
-  return createActionTile(props).element;
-}
-
-export function StatusBadge({
-  label,
-  highlighted = false,
-}: {
+export type StatusBadgeProps = {
   readonly label: string;
   readonly highlighted?: boolean;
-}): HTMLSpanElement {
-  return el('span', { className: 'ui-badge', dataset: { highlighted } }, label);
+};
+
+export type StatusBadgeHandle = {
+  readonly element: HTMLSpanElement;
+  update(props: StatusBadgeProps): void;
+};
+
+export function createStatusBadge(initial: StatusBadgeProps): StatusBadgeHandle {
+  const badge = el('span', { className: 'ui-badge' });
+  const update = ({ label, highlighted = false }: StatusBadgeProps) => {
+    badge.textContent = label;
+    badge.dataset.highlighted = String(highlighted);
+  };
+  update(initial);
+  return { element: badge, update };
+}
+
+export function StatusBadge(props: StatusBadgeProps): HTMLSpanElement {
+  return createStatusBadge(props).element;
 }
 
 export type NoteInputProps = {
@@ -139,6 +199,7 @@ export type NoteInputProps = {
   readonly label: string;
   readonly hint: string;
   readonly readOnly?: boolean;
+  readonly errorMessage?: string | undefined;
 };
 
 export type NoteInputHandle = {
@@ -149,6 +210,7 @@ export type NoteInputHandle = {
 /** A labelled multi-line text field. Updates in place so typing never loses focus or selection. */
 export function createNoteInput(initial: NoteInputProps): NoteInputHandle {
   const id = nextId('note');
+  const errorId = `${id}-error`;
   let currentChange = initial.onChange;
   const labelEl = el('label', { className: 'ui-label', htmlFor: id });
   const textarea = el('textarea', {
@@ -161,20 +223,32 @@ export function createNoteInput(initial: NoteInputProps): NoteInputHandle {
       },
     },
   });
-  const root = el('div', { className: 'ui-field' }, labelEl, textarea);
+  const errorEl = el('p', {
+    id: errorId,
+    className: 'ui-error',
+    role: 'status',
+    attrs: { 'aria-live': 'polite' },
+  });
+  const root = el('div', { className: 'ui-field' }, labelEl, textarea, errorEl);
 
-  const update = ({ value, onChange, label, hint, readOnly = false }: NoteInputProps) => {
+  const update = ({
+    value,
+    onChange,
+    label,
+    hint,
+    readOnly = false,
+    errorMessage,
+  }: NoteInputProps) => {
     currentChange = onChange;
     labelEl.textContent = label;
     textarea.placeholder = hint;
     textarea.readOnly = readOnly;
-    if (textarea.value !== value) textarea.value = value;
+    setInputValue(textarea, value);
+    errorEl.textContent = errorMessage ?? '';
+    setAttr(textarea, 'aria-invalid', errorMessage ? 'true' : undefined);
+    setAttr(textarea, 'aria-describedby', errorMessage ? errorId : undefined);
   };
 
   update(initial);
   return { element: root, update };
-}
-
-export function NoteInput(props: NoteInputProps): HTMLDivElement {
-  return createNoteInput(props).element;
 }

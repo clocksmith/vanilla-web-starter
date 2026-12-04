@@ -83,14 +83,7 @@ export function createAsyncContent(initial: AsyncContentProps): AsyncContentHand
     if (errorMessage && onRetry) children.push(retryButton);
 
     // Preserve DOM node identity for children that remain mounted (e.g. focused inputs in contentSlot).
-    for (let i = 0; i < children.length; i += 1) {
-      const target = children[i]!;
-      const existing = root.childNodes[i] ?? null;
-      if (existing !== target) root.insertBefore(target, existing);
-    }
-    while (root.childNodes.length > children.length) {
-      root.lastChild!.remove();
-    }
+    setChildren(root, ...children);
   };
 
   update(initial);

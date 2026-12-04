@@ -86,7 +86,8 @@ try {
   writeFileSync(
     join(consumer, 'src', 'main.ts'),
     `import { AppFailure, Diagnostics, SessionCoordinator, type FailureKind, type SessionState } from '@vanilla-web-starter/core';
-import { el, mount } from '@vanilla-web-starter/dom';
+import { el, keyedList, mount, setInputValue } from '@vanilla-web-starter/dom';
+import { cleanup, render } from '@vanilla-web-starter/dom/testing';
 import { ActionButton, AsyncContent, PageSurface, UiTheme, createNoticeHost } from '@vanilla-web-starter/ui';
 
 const records: unknown[] = [];
@@ -110,11 +111,29 @@ Object.assign(globalThis, {
   Node: dom.window.Node,
   Element: dom.window.Element,
   HTMLElement: dom.window.HTMLElement,
+  SVGElement: dom.window.SVGElement,
   HTMLLabelElement: dom.window.HTMLLabelElement,
   HTMLInputElement: dom.window.HTMLInputElement,
   HTMLTextAreaElement: dom.window.HTMLTextAreaElement,
   HTMLSelectElement: dom.window.HTMLSelectElement,
 });
+
+const listHost = el('ul');
+const list = keyedList<{ id: string }>(listHost, (item) => item.id, (item) => ({
+  element: el('li', null, item.id),
+  update(next) {
+    // keep stable item
+    void next;
+  },
+}));
+list.update([{ id: '1' }]);
+list.dispose();
+const probeInput = el('input', { type: 'text', value: 'a' });
+setInputValue(probeInput, 'ab');
+
+const renderedView = render(() => el('span', null, 'testing'));
+if (renderedView.container.textContent !== 'testing') throw new Error('dom/testing render failed');
+cleanup();
 
 const container = dom.window.document.getElementById('app')!;
 const root = mount(container, (scope) => {
@@ -163,7 +182,7 @@ console.log(JSON.stringify({ seen, kind, diagnostics: records.length, rendered: 
   const expected = {
     seen: ['signedOut', 'transitioning', 'ready', 'transitioning', 'signedOut', 'closed'],
     kind: 'conflict',
-    diagnostics: 1,
+    diagnostics: 2,
     rendered: true,
   };
   if (JSON.stringify(output) !== JSON.stringify(expected)) {

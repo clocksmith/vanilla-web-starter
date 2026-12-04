@@ -110,5 +110,44 @@ describe('@vanilla-web-starter/ui (pure imperative)', () => {
     await userEvent.type(box, 'hi');
     expect(document.activeElement).toBe(box);
     expect(values).toContain('h');
+
+    // Programmatic update preserves focused caret inside NoteInput via setInputValue.
+    box.focus();
+    (box as HTMLTextAreaElement).setSelectionRange(1, 1);
+    field.update({
+      value: 'hello world',
+      onChange: () => {},
+      label: 'Note',
+      hint: 'Type...',
+      errorMessage: 'Required field',
+    });
+    expect((box as HTMLTextAreaElement).selectionStart).toBe(1);
+    expect(box.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByText('Required field')).toBeTruthy();
+  });
+
+  it('preserves focus inside AsyncContent when loading finishes', () => {
+    let view!: ReturnType<typeof createAsyncContent>;
+    const btn = el('button', { type: 'button' }, 'Keep focus');
+    render(() => {
+      view = createAsyncContent({
+        loadingLabel: 'Loading',
+        emptyLabel: 'Empty',
+        retryLabel: 'Retry',
+        loading: true,
+        content: btn,
+      });
+      return view.element;
+    });
+    btn.focus();
+    expect(document.activeElement).toBe(btn);
+    view.update({
+      loadingLabel: 'Loading',
+      emptyLabel: 'Empty',
+      retryLabel: 'Retry',
+      loading: false,
+      content: btn,
+    });
+    expect(document.activeElement).toBe(btn);
   });
 });

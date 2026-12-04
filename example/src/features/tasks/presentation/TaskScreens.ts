@@ -5,7 +5,6 @@ import {
   BodyCopy,
   ContentCard,
   PageSurface,
-  SecondaryAction,
   Section,
   SectionHeading,
   StatusBadge,
@@ -13,14 +12,23 @@ import {
   createActionTile,
   createAsyncContent,
   createNoteInput,
+  createSecondaryAction,
+  createSectionHeading,
+  createStatusBadge,
 } from '@vanilla-web-starter/ui';
 import { failureMessage, Strings } from '../../../l10n/strings';
 import type { TaskRepository, TaskResource } from '../domain/task';
 
 function TaskStatus(resource: TaskResource): HTMLSpanElement {
+  return StatusBadge(taskStatusProps(resource));
+}
+
+function taskStatusProps(resource: TaskResource): { label: string; highlighted: boolean } {
   const completed = resource.task?.completed ?? false;
-  const label = resource.pending ? Strings.pending : completed ? Strings.completed : Strings.open;
-  return StatusBadge({ label, highlighted: completed });
+  return {
+    label: resource.pending ? Strings.pending : completed ? Strings.completed : Strings.open,
+    highlighted: completed,
+  };
 }
 
 export function createTaskListScreen(
@@ -64,6 +72,7 @@ export function createTaskListScreen(
   );
   scope.onCleanup(() => rows.dispose());
 
+  const refreshButton = createSecondaryAction({ label: Strings.refresh, onPress: refresh });
   const asyncView = createAsyncContent({
     loadingLabel: Strings.loading,
     emptyLabel: Strings.empty,
@@ -76,12 +85,17 @@ export function createTaskListScreen(
     const raw = repository ? repository.listSnapshot() : null;
     const data = raw?.sessionKey === session.key ? raw : null;
     const tasks = data?.tasks.filter((resource) => resource.task) ?? [];
-    if (tasks.length > 0) rows.update(tasks);
+    const listLoading = data ? data.loading || (!data.loaded && !data.failure) : true;
+    rows.update(tasks);
+    refreshButton.update({
+      label: Strings.refresh,
+      onPress: repository && !listLoading ? refresh : undefined,
+    });
     asyncView.update({
       loadingLabel: Strings.loading,
       emptyLabel: Strings.empty,
       retryLabel: Strings.retry,
-      loading: data?.loading ?? true,
+      loading: listLoading,
       errorMessage: data?.failure ? failureMessage(data.failure) : undefined,
       onRetry: refresh,
       content: tasks.length === 0 ? null : listSection,
@@ -89,9 +103,18 @@ export function createTaskListScreen(
   };
 
   if (repository) {
-    scope.subscribe((fn) => repository.watchList(fn), renderState);
+    let rendered = false;
+    scope.subscribe(
+      (fn) => repository.watchList(fn),
+      () => {
+        rendered = true;
+        renderState();
+      },
+    );
+    if (!rendered) renderState();
+  } else {
+    renderState();
   }
-  renderState();
 
   return PageSurface({
     title: Strings.tasks,
@@ -102,7 +125,7 @@ export function createTaskListScreen(
         description: Strings.taskSubtitle,
       }),
       actions,
-      SecondaryAction({ label: Strings.refresh, onPress: refresh }),
+      refreshButton.element,
       asyncView.element,
     ],
   });
@@ -145,16 +168,18 @@ export function createTaskDetailScreen(
     }
   }
 
-  const statusSlot = Section({ children: null });
-  const headingSlot = Section({ children: null });
-  const settledCard = ContentCard({ children: '' });
+  const statusBadge = createStatusBadge({ label: '', highlighted: false });
+  const heading = createSectionHeading({ title: '' });
+  const settledBody = BodyCopy({ children: '' });
+  const settledCard = ContentCard({ children: settledBody });
+  const handleNoteChange = (next: string) => {
+    if (next === note) return;
+    note = next;
+    syncForm();
+  };
   const noteInput = createNoteInput({
     value: note,
-    onChange: (next) => {
-      if (next === note) return;
-      note = next;
-      syncForm();
-    },
+    onChange: handleNoteChange,
     label: Strings.note,
     hint: Strings.noteHint,
   });
@@ -162,32 +187,37 @@ export function createTaskDetailScreen(
     label: Strings.complete,
     pendingLabel: Strings.saving,
   });
+  const rejectButton = rejectNext
+    ? createSecondaryAction({ label: Strings.rejectNext, onPress: rejectNext })
+    : null;
+  const loseButton = loseNext
+    ? createSecondaryAction({ label: Strings.loseNext, onPress: loseNext })
+    : null;
   const demoActions =
-    rejectNext || loseNext
+    rejectButton || loseButton
       ? ActionGroup({
-          children: [
-            rejectNext ? SecondaryAction({ label: Strings.rejectNext, onPress: rejectNext }) : null,
-            loseNext ? SecondaryAction({ label: Strings.loseNext, onPress: loseNext }) : null,
-          ],
+          children: [rejectButton?.element ?? null, loseButton?.element ?? null],
         })
       : null;
 
   const formBody = Section({ children: null });
-  const formRoot = Section({ children: [statusSlot, headingSlot, formBody] });
+  const formRoot = Section({ children: [statusBadge.element, heading.element, formBody] });
   let showingSettled: boolean | null = null;
 
   const syncForm = () => {
     const resource = currentResource;
     if (!resource?.task) return;
     const task = resource.task;
+    const locked = resource.pending || resource.needsRetry;
+    const displayedNote = locked ? (resource.pendingNote ?? note) : note;
     const settled = task.completed && !resource.pending && !resource.needsRetry;
-    const canSubmit = note.trim() !== '' || resource.needsRetry;
+    const canSubmit = displayedNote.trim() !== '' || resource.needsRetry;
 
-    setChildren(statusSlot, TaskStatus(resource));
-    setChildren(headingSlot, SectionHeading({ title: task.title }));
+    statusBadge.update(taskStatusProps(resource));
+    heading.update({ title: task.title });
 
     if (settled) {
-      setChildren(settledCard, Section({ children: BodyCopy({ children: task.note }) }));
+      settledBody.textContent = task.note;
       if (showingSettled !== true) {
         showingSettled = true;
         setChildren(formBody, settledCard);
@@ -196,15 +226,12 @@ export function createTaskDetailScreen(
     }
 
     noteInput.update({
-      value: note,
-      onChange: (next) => {
-        if (next === note) return;
-        note = next;
-        syncForm();
-      },
+      value: displayedNote,
+      onChange: handleNoteChange,
       label: Strings.note,
       hint: Strings.noteHint,
-      readOnly: resource.pending || resource.needsRetry,
+      readOnly: locked,
+      errorMessage: resource.failure ? failureMessage(resource.failure) : undefined,
     });
     submitButton.update({
       label: resource.needsRetry ? Strings.retryCompletion : Strings.complete,
@@ -212,15 +239,24 @@ export function createTaskDetailScreen(
       pending: resource.pending,
       onPress: canSubmit ? () => void submit() : undefined,
     });
+    rejectButton?.update({
+      label: Strings.rejectNext,
+      onPress: resource.pending ? undefined : rejectNext,
+    });
+    loseButton?.update({
+      label: Strings.loseNext,
+      onPress: resource.pending ? undefined : loseNext,
+    });
     if (showingSettled !== false) {
       showingSettled = false;
       setChildren(formBody, noteInput.element, submitButton.element, demoActions);
     }
   };
 
+  const refreshButton = createSecondaryAction({ label: Strings.refresh, onPress: refresh });
   const asyncView = createAsyncContent({
-    loadingLabel: Strings.loading,
-    emptyLabel: Strings.empty,
+    loadingLabel: Strings.detailLoading,
+    emptyLabel: Strings.detailEmpty,
     retryLabel: Strings.retry,
     loading: true,
     onRetry: refresh,
@@ -229,29 +265,43 @@ export function createTaskDetailScreen(
   const renderState = () => {
     const raw = repository ? repository.snapshot(taskId) : null;
     currentResource = raw?.sessionKey === session.key ? raw : null;
+    const detailLoading = currentResource
+      ? currentResource.loading || (!currentResource.task && !currentResource.readFailure)
+      : true;
     if (currentResource?.task) syncForm();
+    refreshButton.update({
+      label: Strings.refresh,
+      onPress: repository && !detailLoading ? refresh : undefined,
+    });
     asyncView.update({
-      loadingLabel: Strings.loading,
-      emptyLabel: Strings.empty,
+      loadingLabel: Strings.detailLoading,
+      emptyLabel: Strings.detailEmpty,
       retryLabel: Strings.retry,
-      loading: currentResource?.loading ?? true,
-      errorMessage: currentResource?.failure ? failureMessage(currentResource.failure) : undefined,
+      loading: detailLoading,
+      errorMessage: currentResource?.readFailure
+        ? failureMessage(currentResource.readFailure)
+        : undefined,
       onRetry: refresh,
       content: currentResource?.task ? formRoot : null,
     });
   };
 
   if (repository) {
-    scope.subscribe((fn) => repository.watch(taskId, fn), renderState);
+    let rendered = false;
+    scope.subscribe(
+      (fn) => repository.watch(taskId, fn),
+      () => {
+        rendered = true;
+        renderState();
+      },
+    );
+    if (!rendered) renderState();
+  } else {
+    renderState();
   }
-  renderState();
 
   return PageSurface({
     title: Strings.taskDetail,
-    children: [
-      actions,
-      SecondaryAction({ label: Strings.refresh, onPress: refresh }),
-      asyncView.element,
-    ],
+    children: [actions, refreshButton.element, asyncView.element],
   });
 }

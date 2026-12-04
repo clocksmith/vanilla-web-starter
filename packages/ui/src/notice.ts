@@ -36,10 +36,11 @@ export function createNoticeHost(scope: Scope, options: NoticeHostOptions = {}):
   const notify: Notify = (next) => {
     if (scope.disposed) return;
     clearTimer();
-    region.textContent = next;
+    region.replaceChildren(next === '' ? '' : el('span', null, next));
     region.dataset.visible = String(next !== '');
+    if (next === '') return;
     timer = setTimeout(() => {
-      region.textContent = '';
+      region.replaceChildren();
       region.dataset.visible = 'false';
       timer = null;
     }, duration);

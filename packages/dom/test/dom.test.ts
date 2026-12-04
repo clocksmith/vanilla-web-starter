@@ -295,4 +295,50 @@ describe('@vanilla-web-starter/dom (pure imperative)', () => {
     expect(setSpy).toHaveBeenCalledWith('aria-expanded', 'false');
     expect(removeSpy).not.toHaveBeenCalled();
   });
+
+  it('applies select value after appending options and cleans up container if testing render throws', () => {
+    const select = el(
+      'select',
+      { value: 'b' },
+      el('option', { value: 'a' }, 'A'),
+      el('option', { value: 'b' }, 'B'),
+    );
+    expect(select.value).toBe('b');
+
+    const beforeCount = document.body.children.length;
+    expect(() =>
+      render(() => {
+        throw new Error('render boom');
+      }),
+    ).toThrow('render boom');
+    expect(document.body.children.length).toBe(beforeCount);
+  });
+
+  it('clears pending signal flushers when batch throws and continues remaining flushers on subscriber error', () => {
+    const sigA = createSignal(0);
+    const sigB = createSignal(0);
+    const seenA: number[] = [];
+    const seenB: number[] = [];
+    sigA.subscribe((v) => seenA.push(v));
+    sigB.subscribe((v) => seenB.push(v));
+
+    expect(() =>
+      batch(() => {
+        sigA.set(1);
+        throw new Error('batch body failed');
+      }),
+    ).toThrow('batch body failed');
+    expect(seenA).toEqual([]);
+
+    sigA.subscribe(() => {
+      throw new Error('listener boom');
+    });
+    expect(() =>
+      batch(() => {
+        sigA.set(2);
+        sigB.set(2);
+      }),
+    ).toThrow('listener boom');
+    expect(seenB).toEqual([2]);
+  });
 });

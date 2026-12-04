@@ -106,4 +106,33 @@ describe('task journey against the synthetic backend', () => {
     expect(await screen.findByText('Checked')).toBeTruthy();
     await waitFor(() => expect(screen.getByText(Strings.completed)).toBeTruthy());
   });
+
+  it('mounts an already-ready coordinator without TDZ, avoids keystroke DOM churn, and clears notices on switch', async () => {
+    const services = createDemoServices({ latencyMs: 5 });
+    await services.coordinator.activate({ accountId: 'A' });
+    render((scope) => createStarterRoot(scope, { createServices: () => services }));
+
+    await userEvent.click(await tile(/A: Plan the first release/));
+    const heading = await screen.findByRole('heading', { name: 'A: Plan the first release' });
+    const note = screen.getByRole('textbox', { name: Strings.note });
+    await userEvent.type(note, 'Still same heading');
+    expect(screen.getByRole('heading', { name: 'A: Plan the first release' })).toBe(heading);
+
+    await press(Strings.loseNext);
+    expect(await screen.findByText(Strings.failureArmed)).toBeTruthy();
+    await press(Strings.complete);
+    expect(await screen.findByText(failureMessage('unavailable'))).toBeTruthy();
+    expect(screen.queryByRole('button', { name: Strings.retry })).toBeNull();
+
+    // Navigating away and back retains the pending note; switching accounts clears earlier notices.
+    await press(Strings.back);
+    await userEvent.click(await tile(/A: Plan the first release/));
+    expect(await screen.findByRole('textbox', { name: Strings.note })).toHaveProperty(
+      'value',
+      'Still same heading',
+    );
+    await press(Strings.accountB);
+    expect(await tile(/B: Plan the first release/)).toBeTruthy();
+    expect(screen.queryByText(Strings.failureArmed)).toBeNull();
+  });
 });

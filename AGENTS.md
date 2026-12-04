@@ -10,18 +10,15 @@ and hooks.
 
 ## Architecture
 
-- Follow the ownership and lifecycle rules in the [architecture contract](docs/architecture.md).
+- Follow the ownership and lifecycle rules in the [architecture contract](docs/architecture.md)
+  and the DOM runtime inventory in the [README](README.md).
 - `packages/core` is plain TypeScript: session lifecycle, typed failures, and safe diagnostics.
-- `packages/dom` is the canonical zero-dependency imperative DOM runtime: `el`, `svg`,
-  `setChildren` (focus-preserving in-place child reconciliation), `keyedList`, `nextId`,
-  `createScope` (`onCleanup`, `listen`, `subscribe`, `child`, `dispose`), `createSignal`, `batch`,
-  and `mount`. Keep runtime dependencies at zero.
+- `packages/dom` is the zero-dependency imperative DOM and cleanup-scope runtime. Keep runtime
+  dependencies at zero.
 - `packages/ui` contains tokens, layout, and accessible controls with in-place `.update()` handles
   built on `@vanilla-web-starter/dom`.
 - The example owns task models, repository reconciliation, scoped composition, `SessionGate`,
   navigation, and root `mount()` in `example/src/main.ts`.
-- Downstream copies (such as Reploid's `@reploid/poolday-dom`) record their upstream commit here;
-  runtime fixes land in `packages/dom` first and sync downstream cleanly.
 
 ## Validation
 
