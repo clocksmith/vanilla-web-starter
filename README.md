@@ -1,32 +1,30 @@
 # Vanilla Web starter
 
 Zero-dependency TypeScript starter with three packages (`core`, `dom`, `ui`) and a task example that
-mirrors `flutter-starter` and `react-starter` without React or any third-party state/UI runtime.
+mirrors `flutter-starter` and `react-starter` with pure imperative DOM — no React, no JSX, no
+virtual DOM, and no hooks.
 
 Targets Node **22** and TypeScript in strict mode.
 
-| Location        | Owns                                                                                                            |
-| --------------- | --------------------------------------------------------------------------------------------------------------- |
-| `packages/core` | Framework-free session lifecycle, revocable session handles, typed failures, safe diagnostics                   |
-| `packages/dom`  | Canonical zero-dep DOM runtime: JSX runtime, keyed LIS reconciler, `component(setup)`, Light-DOM element host   |
-| `packages/ui`   | Theme tokens, layout, accessible controls, loading/error surfaces and interaction states                        |
-| `example`       | App bootstrap (`<starter-app>`), composition, task models, repository reconciliation, synthetic backend, routes |
-| `tool`          | Formatting, type checks, boundary checks, tests, independent consumer verification                              |
+| Location        | Owns                                                                                                   |
+| --------------- | ------------------------------------------------------------------------------------------------------ |
+| `packages/core` | Framework-free session lifecycle, revocable session handles, typed failures, safe diagnostics          |
+| `packages/dom`  | Canonical zero-dep imperative DOM helpers: `el`, `svg`, `setChildren`, `keyedList`, `Scope`, `signals` |
+| `packages/ui`   | Theme tokens, layout, accessible controls, loading/error surfaces, and in-place `.update()` handles    |
+| `example`       | App bootstrap (`main.ts`), composition, task models, repository reconciliation, synthetic backend      |
+| `tool`          | Formatting, type checks, boundary checks, tests, independent consumer verification                     |
 
-## Component & state model
+## DOM & lifecycle model
 
-`packages/dom` provides `component((ctx) => ...)` as its primary stateful authoring primitive:
+`packages/dom` builds and updates real browser DOM nodes directly, paired with explicit cleanup
+scopes:
 
-- `ctx.id()` — stable unique ID per mounted instance for `aria-*` and `for` wiring.
-- `ctx.subscribe(sub)` — subscribes to external stores (`coordinator`, repositories, signals) with automatic cleanup.
-- `ctx.invalidate()` — schedules a batched microtask re-render when closure state changes.
-- `ctx.afterRender(fn)` — runs layout/focus/scroll callbacks synchronously after each DOM commit.
-- `ctx.provide(Context, value)` / `ctx.inject(Context)` — scoped context injection without wrapper ceremony.
-- `ctx.onCleanup(fn)` — deterministic teardown on unmount or keyed replacement.
-
-Familiar React-shaped adapters (`useState`, `useEffect`, `useSyncExternalStore`, `useContext`, etc.)
-share the exact same underlying instance state, effect queues and context cells so components can
-interoperate seamlessly or migrate incrementally.
+- `el(tag, props, ...children)` / `svg(tag, props, ...children)` — create real HTML/SVG elements with typed attributes, CSS custom properties, datasets, and listeners.
+- `setChildren(parent, ...children)` — reconciles child nodes in place, keeping unchanged elements attached so focus and form state are preserved.
+- `keyedList(container, keyOf, createRow)` — updates keyed rows in place and disposes removed rows cleanly.
+- `createScope()` — hierarchical teardown (`onCleanup`, `listen`, `subscribe`, `child`, `dispose`) so listeners, timers, and store subscriptions never leak.
+- `createSignal(initial)` / `batch(fn)` — minimal synchronous observable values with batched notification.
+- `mount(container, (scope) => node)` — mounts an imperative root view and returns `{ unmount }`.
 
 ## Run and verify
 
