@@ -1,4 +1,5 @@
 export {
+  SVG_NS,
   appendChildren,
   createSlot,
   el,
@@ -7,7 +8,10 @@ export {
   nextId,
   setAttr,
   setChildren,
+  setInputValue,
   setStyle,
+  svg,
+  type CommonElementProps,
   type DomChild,
   type ElementProps,
   type EventMap,
@@ -15,6 +19,7 @@ export {
   type KeyedRow,
 } from './dom.js';
 export {
+  batch,
   createScope,
   createSignal,
   mount,

@@ -3,15 +3,30 @@
  * Every helper creates or updates real browser DOM nodes directly.
  */
 
+export const SVG_NS = 'http://www.w3.org/2000/svg';
+
 export type DomChild = Node | string | number | boolean | null | undefined | readonly DomChild[];
 
 export type EventMap = HTMLElementEventMap;
 
-export type ElementProps<K extends keyof HTMLElementTagNameMap> = {
+export type CommonElementProps<E extends Element> = {
   readonly className?: string;
   readonly id?: string;
-  readonly type?: string;
   readonly role?: string;
+  readonly tabIndex?: number;
+  readonly dataset?: Readonly<Record<string, string | boolean | undefined>>;
+  readonly attrs?: Readonly<Record<string, string | boolean | number | null | undefined>>;
+  readonly style?: Readonly<Record<string, string | undefined>>;
+  readonly on?: {
+    readonly [K in keyof EventMap]?: (event: EventMap[K]) => void;
+  };
+  readonly ref?: (element: E) => void;
+};
+
+export type ElementProps<K extends keyof HTMLElementTagNameMap> = CommonElementProps<
+  HTMLElementTagNameMap[K]
+> & {
+  readonly type?: string;
   readonly htmlFor?: string;
   readonly placeholder?: string;
   readonly value?: string;
@@ -20,14 +35,6 @@ export type ElementProps<K extends keyof HTMLElementTagNameMap> = {
   readonly readOnly?: boolean;
   readonly hidden?: boolean;
   readonly title?: string;
-  readonly tabIndex?: number;
-  readonly dataset?: Readonly<Record<string, string | boolean | undefined>>;
-  readonly attrs?: Readonly<Record<string, string | boolean | number | null | undefined>>;
-  readonly style?: Readonly<Record<string, string | undefined>>;
-  readonly on?: {
-    readonly [E in keyof EventMap]?: (event: EventMap[E]) => void;
-  };
-  readonly ref?: (element: HTMLElementTagNameMap[K]) => void;
 };
 
 let idCounter = 0;
@@ -75,22 +82,27 @@ export function createSlot(): HTMLDivElement {
   return el('div', { style: { display: 'contents' } });
 }
 
-/** Sets or removes a DOM attribute based on a typed value. */
+/** Sets or removes a DOM attribute based on a typed value (preserving `aria-*="false"`). */
 export function setAttr(
   element: Element,
   name: string,
   value: string | boolean | number | null | undefined,
 ): void {
-  if (value === undefined || value === null || value === false) {
+  if (value === undefined || value === null) {
     element.removeAttribute(name);
+    return;
+  }
+  if (value === false) {
+    if (name.startsWith('aria-')) element.setAttribute(name, 'false');
+    else element.removeAttribute(name);
     return;
   }
   element.setAttribute(name, value === true ? 'true' : String(value));
 }
 
-/** Applies CSS properties (including custom properties like `--ui-seed`) to an element. */
+/** Applies CSS properties (including custom properties like `--ui-seed`) to an HTML or SVG element. */
 export function setStyle(
-  element: HTMLElement,
+  element: HTMLElement | SVGElement,
   style: Readonly<Record<string, string | undefined>>,
 ): void {
   for (const [key, value] of Object.entries(style)) {
@@ -101,6 +113,66 @@ export function setStyle(
       element.style.setProperty(key, value);
     } else {
       (element.style as unknown as Record<string, string>)[key] = value;
+    }
+  }
+}
+
+/** Updates an `<input>` or `<textarea>` value while preserving selection/caret if focused. */
+export function setInputValue(
+  target: HTMLInputElement | HTMLTextAreaElement,
+  nextValue: string,
+): void {
+  if (target.value === nextValue) return;
+  const focused = target.ownerDocument?.activeElement === target;
+  let start: number | null = null;
+  let end: number | null = null;
+  let dir: 'forward' | 'backward' | 'none' | null = null;
+  if (focused) {
+    try {
+      start = target.selectionStart;
+      end = target.selectionEnd;
+      dir = target.selectionDirection;
+    } catch {
+      /* Selection is unsupported on non-text input types. */
+    }
+  }
+  target.value = nextValue;
+  if (focused && start !== null) {
+    try {
+      const max = nextValue.length;
+      target.setSelectionRange(Math.min(start, max), Math.min(end ?? start, max), dir ?? 'none');
+    } catch {
+      /* Ignore selection restore when unsupported by input type. */
+    }
+  }
+}
+
+function applyCommonProps<E extends Element>(node: E, props: CommonElementProps<E>): void {
+  if (props.className !== undefined) node.setAttribute('class', props.className);
+  if (props.id !== undefined) node.id = props.id;
+  if (props.role !== undefined) node.setAttribute('role', props.role);
+  if (props.tabIndex !== undefined && (node instanceof HTMLElement || node instanceof SVGElement)) {
+    node.tabIndex = props.tabIndex;
+  }
+  if (props.dataset && (node instanceof HTMLElement || node instanceof SVGElement)) {
+    for (const [key, value] of Object.entries(props.dataset)) {
+      if (value === undefined) delete node.dataset[key];
+      else node.dataset[key] = String(value);
+    }
+  }
+  if (props.attrs) {
+    for (const [key, value] of Object.entries(props.attrs)) {
+      setAttr(node, key, value);
+    }
+  }
+  if (props.style && (node instanceof HTMLElement || node instanceof SVGElement)) {
+    setStyle(node, props.style);
+  }
+  if (props.on) {
+    for (const [eventName, handler] of Object.entries(props.on)) {
+      if (typeof handler === 'function') {
+        node.addEventListener(eventName, handler as EventListener);
+      }
     }
   }
 }
@@ -116,11 +188,7 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 ): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
   if (props) {
-    if (props.className !== undefined) node.className = props.className;
-    if (props.id !== undefined) node.id = props.id;
-    if (props.role !== undefined) node.setAttribute('role', props.role);
     if (props.title !== undefined) node.title = props.title;
-    if (props.tabIndex !== undefined) node.tabIndex = props.tabIndex;
     if (props.hidden !== undefined) node.hidden = props.hidden;
     if (props.type !== undefined && 'type' in node) {
       (node as HTMLButtonElement | HTMLInputElement).type = props.type;
@@ -144,28 +212,23 @@ export function el<K extends keyof HTMLElementTagNameMap>(
     if (props.value !== undefined && 'value' in node) {
       (node as HTMLInputElement | HTMLTextAreaElement).value = props.value;
     }
-    if (props.dataset) {
-      for (const [key, value] of Object.entries(props.dataset)) {
-        if (value === undefined) delete node.dataset[key];
-        else node.dataset[key] = String(value);
-      }
-    }
-    if (props.attrs) {
-      for (const [key, value] of Object.entries(props.attrs)) {
-        setAttr(node, key, value);
-      }
-    }
-    if (props.style) {
-      setStyle(node, props.style);
-    }
-    if (props.on) {
-      for (const [eventName, handler] of Object.entries(props.on)) {
-        if (typeof handler === 'function') {
-          node.addEventListener(eventName, handler as EventListener);
-        }
-      }
-    }
-    if (props.ref) props.ref(node);
+    applyCommonProps(node, props);
+    props.ref?.(node);
+  }
+  appendChildren(node, ...children);
+  return node;
+}
+
+/** Creates an SVG element inside `SVG_NS`, applies shared props/listeners, and appends children. */
+export function svg<K extends keyof SVGElementTagNameMap>(
+  tag: K,
+  props?: CommonElementProps<SVGElementTagNameMap[K]> | null,
+  ...children: readonly DomChild[]
+): SVGElementTagNameMap[K] {
+  const node = document.createElementNS(SVG_NS, tag);
+  if (props) {
+    applyCommonProps(node, props);
+    props.ref?.(node);
   }
   appendChildren(node, ...children);
   return node;
@@ -182,9 +245,34 @@ export type KeyedListHandle<T> = {
   dispose(): void;
 };
 
+function computeLis(seq: readonly number[]): number[] {
+  const tails: number[] = [];
+  const prev = new Array<number>(seq.length).fill(-1);
+  for (let i = 0; i < seq.length; i += 1) {
+    const val = seq[i] ?? -1;
+    if (val < 0) continue;
+    let lo = 0;
+    let hi = tails.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if ((seq[tails[mid] ?? 0] ?? -1) < val) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo > 0) prev[i] = tails[lo - 1] ?? -1;
+    tails[lo] = i;
+  }
+  const out = new Array<number>(tails.length);
+  let k = tails.length ? (tails[tails.length - 1] ?? -1) : -1;
+  for (let idx = tails.length - 1; idx >= 0; idx -= 1) {
+    out[idx] = k;
+    k = prev[k] ?? -1;
+  }
+  return out;
+}
+
 /**
  * Reconciles a keyed list directly inside `container` without a virtual DOM.
- * Existing rows are updated in place and moved only when order changes; removed rows are disposed.
+ * Uses LIS ordering so surviving elements (and focus inside them) stay anchored when possible.
  */
 export function keyedList<T>(
   container: Element,
@@ -194,29 +282,43 @@ export function keyedList<T>(
   const rows = new Map<string, KeyedRow<T>>();
   return {
     update(items) {
-      const nextKeys = new Set<string>();
-      for (let i = 0; i < items.length; i += 1) {
-        const item = items[i]!;
-        const key = keyOf(item);
-        nextKeys.add(key);
-        let row = rows.get(key);
-        if (!row) {
-          row = createRow(item);
-          rows.set(key, row);
-        } else {
-          row.update(item);
-        }
-        const currentAtPos = container.children[i] ?? null;
-        if (currentAtPos !== row.element) {
-          container.insertBefore(row.element, currentAtPos);
-        }
-      }
+      const nextKeys = items.map(keyOf);
+      const nextKeySet = new Set(nextKeys);
       for (const [key, row] of [...rows.entries()]) {
-        if (!nextKeys.has(key)) {
+        if (!nextKeySet.has(key)) {
           row.element.remove();
           row.dispose?.();
           rows.delete(key);
         }
+      }
+      const oldIndexByEl = new Map<Element, number>();
+      for (let i = 0; i < container.children.length; i += 1) {
+        oldIndexByEl.set(container.children[i]!, i);
+      }
+      const nextRows: KeyedRow<T>[] = new Array(items.length);
+      const oldIndices: number[] = new Array(items.length);
+      for (let i = 0; i < items.length; i += 1) {
+        const item = items[i]!;
+        const key = nextKeys[i]!;
+        let row = rows.get(key);
+        if (!row) {
+          row = createRow(item);
+          rows.set(key, row);
+          oldIndices[i] = -1;
+        } else {
+          row.update(item);
+          oldIndices[i] = oldIndexByEl.get(row.element) ?? -1;
+        }
+        nextRows[i] = row;
+      }
+      const lis = new Set(computeLis(oldIndices));
+      let anchor: Element | null = null;
+      for (let i = nextRows.length - 1; i >= 0; i -= 1) {
+        const row = nextRows[i]!;
+        if ((oldIndices[i] ?? -1) < 0 || !lis.has(i)) {
+          container.insertBefore(row.element, anchor);
+        }
+        anchor = row.element;
       }
     },
     dispose() {
