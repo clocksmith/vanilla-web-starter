@@ -279,4 +279,20 @@ describe('@vanilla-web-starter/dom (pure imperative)', () => {
     expect(order).toEqual(['last', 'throwing', 'first']);
     expect(() => scope.dispose()).not.toThrow();
   });
+
+  it('skips redundant DOM attribute writes in setAttr when the value is unchanged', () => {
+    const node = el('button', { attrs: { type: 'button' } });
+    const setSpy = vi.spyOn(node, 'setAttribute');
+    const removeSpy = vi.spyOn(node, 'removeAttribute');
+
+    setAttr(node, 'type', 'button');
+    setAttr(node, 'aria-expanded', false);
+    setAttr(node, 'aria-expanded', false);
+    setAttr(node, 'data-missing', undefined);
+    setAttr(node, 'hidden', false);
+
+    expect(setSpy).toHaveBeenCalledTimes(1);
+    expect(setSpy).toHaveBeenCalledWith('aria-expanded', 'false');
+    expect(removeSpy).not.toHaveBeenCalled();
+  });
 });
