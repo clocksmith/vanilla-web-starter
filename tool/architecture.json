@@ -1,6 +1,6 @@
 {
   "sourceRoots": ["packages/core/src", "packages/dom/src", "packages/ui/src", "example/src"],
-  "extensions": [".ts", ".tsx"],
+  "extensions": [".ts"],
   "workspaces": ["packages/core", "packages/dom", "packages/ui", "example"],
   "workspacePackages": {
     "@vanilla-web-starter/core": {
@@ -13,7 +13,7 @@
     "@vanilla-web-starter/dom": {
       "root": "packages/dom",
       "layer": "dom",
-      "entries": [".", "./jsx-runtime", "./jsx-dev-runtime", "./client", "./testing"],
+      "entries": [".", "./testing"],
       "dependencies": [],
       "peerDependencies": []
     },
@@ -64,22 +64,10 @@
       "paths": ["^example/src/features/[^/]+/presentation/"],
       "dependsOn": ["core", "dom", "ui", "domain", "application", "presentation", "l10n"],
       "packages": [],
-      "domSymbols": [
-        "component",
-        "createContext",
-        "useCallback",
-        "useContext",
-        "useEffect",
-        "useMemo",
-        "useReducer",
-        "useRef",
-        "useState",
-        "useSyncExternalStore",
-        "Child"
-      ]
+      "domSymbols": ["DomChild", "Scope", "createSignal", "keyedList", "setChildren"]
     },
     "composition": {
-      "paths": ["^example/src/app/", "^example/src/main\\.tsx$", "^example/src/vite-env\\.d\\.ts$"],
+      "paths": ["^example/src/app/", "^example/src/main\\.ts$", "^example/src/vite-env\\.d\\.ts$"],
       "dependsOn": [
         "core",
         "dom",
@@ -95,19 +83,13 @@
       "packages": [],
       "platform": true,
       "domSymbols": [
-        "Fragment",
-        "StrictMode",
-        "component",
-        "createContext",
-        "defineLightElement",
-        "useCallback",
-        "useContext",
-        "useEffect",
-        "useMemo",
-        "useRef",
-        "useState",
-        "useSyncExternalStore",
-        "Child"
+        "DomChild",
+        "Scope",
+        "createScope",
+        "createSignal",
+        "createSlot",
+        "mount",
+        "setChildren"
       ]
     },
     "design": {

@@ -1,4 +1,4 @@
-import type { CSSProperties, Child } from '@vanilla-web-starter/dom';
+import { el, type DomChild } from '@vanilla-web-starter/dom';
 
 /** Spacing and width tokens. Components read them as CSS variables; apps may override any of them. */
 export type UiSpacing = {
@@ -19,7 +19,7 @@ export type UiThemeProps = {
   readonly scheme?: 'light' | 'dark' | 'system';
   readonly fontFamily?: string;
   readonly spacing?: Partial<UiSpacing>;
-  readonly children: Child;
+  readonly children: DomChild;
 };
 
 /**
@@ -32,23 +32,26 @@ export function UiTheme({
   fontFamily,
   spacing,
   children,
-}: UiThemeProps) {
+}: UiThemeProps): HTMLDivElement {
   const tokens = { ...defaultSpacing, ...spacing };
-  const style = {
-    '--ui-seed': seedColor,
-    '--ui-gap': `${tokens.gap / 16}rem`,
-    '--ui-inset': `${tokens.inset / 16}rem`,
-    '--ui-content-width': `${tokens.contentWidth / 16}rem`,
-    ...(fontFamily ? { '--ui-font': fontFamily } : {}),
-  } as CSSProperties;
-  return (
-    <div className="ui-theme" data-ui-scheme={scheme} style={style}>
-      {children}
-    </div>
+  return el(
+    'div',
+    {
+      className: 'ui-theme',
+      dataset: { uiScheme: scheme },
+      style: {
+        '--ui-seed': seedColor,
+        '--ui-gap': `${tokens.gap / 16}rem`,
+        '--ui-inset': `${tokens.inset / 16}rem`,
+        '--ui-content-width': `${tokens.contentWidth / 16}rem`,
+        ...(fontFamily ? { '--ui-font': fontFamily } : {}),
+      },
+    },
+    children,
   );
 }
 
 /** Centres content in a readable column with the theme's inset. */
-export function ContentArea({ children }: { readonly children: Child }) {
-  return <div className="ui-content-area">{children}</div>;
+export function ContentArea({ children }: { readonly children: DomChild }): HTMLDivElement {
+  return el('div', { className: 'ui-content-area' }, children);
 }

@@ -23,25 +23,22 @@ const baseline = {
     name: '@vanilla-web-starter/dom',
     exports: {
       '.': './dist/index.js',
-      './jsx-runtime': './dist/jsx-runtime.js',
-      './jsx-dev-runtime': './dist/jsx-dev-runtime.js',
-      './client': './dist/client.js',
       './testing': './dist/testing.js',
     },
   }),
-  'packages/dom/src/index.ts': `export type Child = unknown;\nexport const component = (s: unknown) => s;\nexport const useState = <T,>(v: T): [T, (n: T) => void] => [v, () => undefined];\n`,
+  'packages/dom/src/index.ts': `export type DomChild = unknown;\nexport type Scope = { dispose(): void };\nexport const el = (tag: string) => document.createElement(tag);\nexport const mount = (c: Element, b: (s: Scope) => Node) => ({ unmount: () => { void c; void b; } });\n`,
   'packages/ui/package.json': JSON.stringify({
     name: '@vanilla-web-starter/ui',
     exports: { '.': './dist/index.js', './styles.css': './styles.css' },
     peerDependencies: { '@vanilla-web-starter/dom': '^0.1.0' },
   }),
-  'packages/ui/src/index.tsx': `import type { Child } from '@vanilla-web-starter/dom';\nexport function Box({ children }: { children?: Child }) {\n  return <div className="box" style={{ margin: 0 }}>{children}</div>;\n}\n`,
+  'packages/ui/src/index.ts': `import { el, type DomChild } from '@vanilla-web-starter/dom';\nexport function Box({ children }: { children?: DomChild }) {\n  void children;\n  return el('div');\n}\n`,
   'example/src/l10n/strings.ts': `import type { FailureKind } from '@vanilla-web-starter/core';\nexport const label = (kind: FailureKind) => kind;\n`,
   'example/src/design_system/branding.ts': `export const seed = '#315b54';\n`,
   'example/src/features/tasks/domain/task.ts': `import type { FailureKind } from '@vanilla-web-starter/core';\nexport type Task = { id: string; failure?: FailureKind };\n`,
   'example/src/features/tasks/infrastructure/api.ts': `import type { Task } from '../domain/task';\nexport const load = async (): Promise<Task[]> => (await fetch('/tasks')).json();\n`,
-  'example/src/features/tasks/presentation/Screen.tsx': `import { Box } from '@vanilla-web-starter/ui';\nimport { useState } from '@vanilla-web-starter/dom';\nimport type { Task } from '../domain/task';\nimport { label } from '../../../l10n/strings';\nexport function Screen() {\n  const [task] = useState<Task | null>(null);\n  return <Box>{task?.failure ? label(task.failure) : null}</Box>;\n}\n`,
-  'example/src/app/App.tsx': `import { StrictMode } from '@vanilla-web-starter/dom';\nimport { load } from '../features/tasks/infrastructure/api';\nimport { Screen } from '../features/tasks/presentation/Screen';\nimport { seed } from '../design_system/branding';\nexport function App() {\n  void load;\n  void seed;\n  void document.title;\n  return (\n    <StrictMode>\n      <Screen />\n    </StrictMode>\n  );\n}\n`,
+  'example/src/features/tasks/presentation/Screen.ts': `import { Box } from '@vanilla-web-starter/ui';\nimport type { Scope } from '@vanilla-web-starter/dom';\nimport type { Task } from '../domain/task';\nimport { label } from '../../../l10n/strings';\nexport function Screen(scope: Scope, task: Task | null) {\n  void scope;\n  return Box({ children: task?.failure ? label(task.failure) : null });\n}\n`,
+  'example/src/app/App.ts': `import type { Scope } from '@vanilla-web-starter/dom';\nimport { load } from '../features/tasks/infrastructure/api';\nimport { Screen } from '../features/tasks/presentation/Screen';\nimport { seed } from '../design_system/branding';\nexport function App(scope: Scope) {\n  void load;\n  void seed;\n  void document.title;\n  return Screen(scope, null);\n}\n`,
 };
 
 const roots = [];
@@ -65,7 +62,7 @@ const rulesFor = (changes, file) =>
     .filter((violation) => !file || violation.file === file)
     .map((violation) => violation.rule);
 
-const presentation = 'example/src/features/tasks/presentation/Screen.tsx';
+const presentation = 'example/src/features/tasks/presentation/Screen.ts';
 const domain = 'example/src/features/tasks/domain/task.ts';
 
 describe('checkArchitecture', () => {
@@ -156,26 +153,6 @@ describe('checkArchitecture', () => {
     ).toEqual(['cross-feature']);
   });
 
-  it('rejects markup and styling outside dom and ui', () => {
-    expect(
-      rulesFor({ [presentation]: `export const Screen = () => <div>raw</div>;\n` }, presentation),
-    ).toEqual(['markup']);
-    expect(
-      rulesFor(
-        {
-          [presentation]: `import { Box } from '@vanilla-web-starter/ui';\nexport const Screen = () => <Box className="x" />;\n`,
-        },
-        presentation,
-      ),
-    ).toEqual(['markup']);
-    expect(
-      rulesFor(
-        { 'example/src/app/App.tsx': `export const App = () => <main style={{ margin: 0 }} />;\n` },
-        'example/src/app/App.tsx',
-      ),
-    ).toEqual(['markup', 'markup']);
-  });
-
   it('rejects platform globals outside dom, infrastructure and composition', () => {
     expect(
       rulesFor(
@@ -195,11 +172,11 @@ describe('checkArchitecture', () => {
     expect(rulesFor({ [domain]: local }, domain)).toEqual([]);
   });
 
-  it('restricts which DOM runtime symbols presentation may import', () => {
+  it('restricts which DOM runtime symbols presentation may import (blocking raw el)', () => {
     expect(
       rulesFor(
         {
-          [presentation]: `import { createElement } from '@vanilla-web-starter/dom';\nexport const Screen = () => createElement('div');\n`,
+          [presentation]: `import { el } from '@vanilla-web-starter/dom';\nexport const Screen = () => el('div');\n`,
         },
         presentation,
       ),

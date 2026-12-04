@@ -2,24 +2,12 @@
   "name": "@vanilla-web-starter/dom",
   "version": "0.1.0",
   "private": true,
-  "description": "Zero-dependency DOM reconciler, automatic JSX runtime, keyed patcher and Light-DOM custom element host.",
+  "description": "Zero-dependency imperative DOM builders, deterministic cleanup scopes, and minimal reactive signals.",
   "type": "module",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    },
-    "./jsx-runtime": {
-      "types": "./dist/jsx-runtime.d.ts",
-      "default": "./dist/jsx-runtime.js"
-    },
-    "./jsx-dev-runtime": {
-      "types": "./dist/jsx-dev-runtime.d.ts",
-      "default": "./dist/jsx-dev-runtime.js"
-    },
-    "./client": {
-      "types": "./dist/client.d.ts",
-      "default": "./dist/client.js"
     },
     "./testing": {
       "types": "./dist/testing.d.ts",

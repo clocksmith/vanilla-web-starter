@@ -1,27 +1,16 @@
 // @vitest-environment jsdom
 import { SessionCoordinator } from '@vanilla-web-starter/core';
-import { getQueriesForElement, screen, waitFor } from '@testing-library/dom';
-import { StrictMode, useContext, type Child } from '@vanilla-web-starter/dom';
-import { act, cleanup, renderRoot } from '@vanilla-web-starter/dom/testing';
+import { screen, waitFor } from '@testing-library/dom';
+import { el } from '@vanilla-web-starter/dom';
+import { cleanup, render } from '@vanilla-web-starter/dom/testing';
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  ServicesProvider,
-  SessionScope,
-  useSessionState,
-  type AppServices,
-} from '../src/app/composition';
-import { SessionGate } from '../src/app/SessionGate';
-import { createDemoServices, StarterRoot } from '../src/app/StarterRoot';
+import { openSessionRepository, type AppServices } from '../src/app/composition';
+import { createSessionGate } from '../src/app/SessionGate';
+import { createDemoServices, createStarterRoot } from '../src/app/StarterRoot';
 import type { TaskRepository } from '../src/features/tasks/domain/task';
 import { MemoryTaskServer } from '../src/features/tasks/infrastructure/memoryTaskServer';
 import { SessionTaskRepository } from '../src/features/tasks/infrastructure/sessionTaskRepository';
-import { TaskRepositoryContext } from '../src/features/tasks/presentation/taskContext';
 import { Strings } from '../src/l10n/strings';
-
-const render = (ui: Child) => {
-  const mounted = renderRoot(ui);
-  return { ...mounted, ...getQueriesForElement(mounted.container) };
-};
 
 afterEach(cleanup);
 
@@ -43,60 +32,43 @@ describe('composition', () => {
       },
     };
     let provided: TaskRepository | null = null;
-    function Probe() {
-      provided = useContext(TaskRepositoryContext);
-      return <p>{provided ? 'repository ready' : 'no repository'}</p>;
-    }
     const open = () => created.filter((repository) => !repository.isClosed);
-    function Harness() {
-      const state = useSessionState();
-      return (
-        <SessionGate
-          state={state}
-          signedOut={() => <p>signed out</p>}
-          transitioning={() => <p>switching</p>}
-          failure={() => <p>failed</p>}
-          ready={(session) => (
-            <SessionScope session={session}>
-              <Probe />
-            </SessionScope>
-          )}
-        />
+
+    render((scope) => {
+      const gate = createSessionGate(scope, coordinator.state, {
+        signedOut: () => el('p', null, 'signed out'),
+        transitioning: () => el('p', null, 'switching'),
+        failure: () => el('p', null, 'failed'),
+        ready: (session, sessionScope) => {
+          provided = openSessionRepository(sessionScope, services, session);
+          return el('p', null, provided ? 'repository ready' : 'no repository');
+        },
+      });
+      scope.subscribe(
+        (fn) => coordinator.subscribe(fn),
+        () => gate.update(coordinator.state),
       );
-    }
-    render(
-      <StrictMode>
-        <ServicesProvider services={services}>
-          <Harness />
-        </ServicesProvider>
-      </StrictMode>,
-    );
+      return gate.element;
+    });
+
     expect(screen.getByText('signed out')).toBeTruthy();
 
-    await act(() => coordinator.activate({ accountId: 'A' }));
-    await screen.findByText('repository ready');
+    await coordinator.activate({ accountId: 'A' });
+    expect(screen.getByText('repository ready')).toBeTruthy();
     expect(created.length).toBe(1);
     expect(open()).toEqual([provided]);
     const forA = provided;
 
-    await act(() => coordinator.activate({ accountId: 'B' }));
-    await screen.findByText('repository ready');
+    await coordinator.activate({ accountId: 'B' });
+    expect(screen.getByText('repository ready')).toBeTruthy();
     expect(created.length).toBe(2);
     expect(open()).toEqual([provided]);
     expect(provided).not.toBe(forA);
 
-    await act(() => coordinator.signOut());
+    await coordinator.signOut();
     expect(screen.getByText('signed out')).toBeTruthy();
     expect(open()).toEqual([]);
     await coordinator.dispose();
-  });
-
-  it('refuses to run without services', () => {
-    function Orphan() {
-      useSessionState();
-      return null;
-    }
-    expect(() => render(<Orphan />)).toThrow('AppServices');
   });
 
   it('boots cleanly and disposes its coordinator on unmount', async () => {
@@ -106,20 +78,15 @@ describe('composition', () => {
       created.push(services);
       return services;
     };
-    const { unmount } = render(
-      <StrictMode>
-        <StarterRoot createServices={createServices} />
-      </StrictMode>,
-    );
+    const { unmount } = render((scope) => createStarterRoot(scope, { createServices }));
     await waitFor(() =>
       expect(screen.getByRole('button', { name: Strings.accountA })).toBeTruthy(),
     );
     expect(created.map((services) => services.coordinator.state.status)).toEqual(['signedOut']);
-    await act(() => created[0]!.coordinator.activate({ accountId: 'A' }));
+    await created[0]!.coordinator.activate({ accountId: 'A' });
     const session = created[0]!.coordinator.state.session!;
     unmount();
-    expect(screen.queryByRole('button', { name: Strings.accountA })).toBeNull();
+    await waitFor(() => expect(session.isActive).toBe(false));
     expect(created[0]!.coordinator.state.status).toBe('closed');
-    expect(session.isActive).toBe(false);
   });
 });

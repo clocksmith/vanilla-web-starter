@@ -62,8 +62,6 @@ try {
         lib: ['ES2022', 'DOM'],
         module: 'NodeNext',
         moduleResolution: 'NodeNext',
-        jsx: 'react-jsx',
-        jsxImportSource: '@vanilla-web-starter/dom',
         strict: true,
         noUncheckedIndexedAccess: true,
         verbatimModuleSyntax: true,
@@ -86,10 +84,10 @@ try {
 `,
   );
   writeFileSync(
-    join(consumer, 'src', 'main.tsx'),
+    join(consumer, 'src', 'main.ts'),
     `import { AppFailure, Diagnostics, SessionCoordinator, type FailureKind, type SessionState } from '@vanilla-web-starter/core';
-import { createRoot } from '@vanilla-web-starter/dom/client';
-import { ActionButton, AsyncContent, NoticeHost, PageSurface, UiTheme } from '@vanilla-web-starter/ui';
+import { el, mount } from '@vanilla-web-starter/dom';
+import { ActionButton, AsyncContent, PageSurface, UiTheme, createNoticeHost } from '@vanilla-web-starter/ui';
 
 const records: unknown[] = [];
 const coordinator = new SessionCoordinator({ diagnostics: new Diagnostics({ sink: (record) => records.push(record) }) });
@@ -103,41 +101,48 @@ if (session.isActive) throw new Error('session was not revoked on sign-out');
 const kind: FailureKind = new AppFailure('conflict').kind;
 await coordinator.dispose();
 
-// Mount via a lightweight DOM created in Node without any framework runtime dependency.
+// Mount via a lightweight DOM created in Node without any framework or JSX runtime.
 const jsdomMod = (await import('jsdom')) as { JSDOM: new (html: string) => { window: Window & typeof globalThis } };
 const dom = new jsdomMod.JSDOM('<!doctype html><html><body><div id="app"></div></body></html>');
 Object.assign(globalThis, {
   window: dom.window,
   document: dom.window.document,
+  Node: dom.window.Node,
   Element: dom.window.Element,
   HTMLElement: dom.window.HTMLElement,
+  HTMLLabelElement: dom.window.HTMLLabelElement,
   HTMLInputElement: dom.window.HTMLInputElement,
   HTMLTextAreaElement: dom.window.HTMLTextAreaElement,
   HTMLSelectElement: dom.window.HTMLSelectElement,
 });
 
 const container = dom.window.document.getElementById('app')!;
-const root = createRoot(container);
-root.render(
-  <UiTheme seedColor="#315b54">
-    <NoticeHost>
-      <PageSurface title="Consumer">
-        <AsyncContent loadingLabel="Loading" emptyLabel="Empty" retryLabel="Retry" content={<p>content</p>} />
-        <ActionButton label="Go" pendingLabel="Going" onPress={() => {}} />
-      </PageSurface>
-    </NoticeHost>
-  </UiTheme>,
-);
+const root = mount(container, (scope) => {
+  const { element } = createNoticeHost(scope, {
+    children: PageSurface({
+      title: 'Consumer',
+      children: [
+        AsyncContent({
+          loadingLabel: 'Loading',
+          emptyLabel: 'Empty',
+          retryLabel: 'Retry',
+          content: el('p', null, 'content'),
+        }),
+        ActionButton({ label: 'Go', pendingLabel: 'Going', onPress: () => {} }),
+      ],
+    }),
+  });
+  return UiTheme({ seedColor: '#315b54', children: element });
+});
 const html = container.innerHTML;
 root.unmount();
 if (!html.includes('<h1') || !html.includes('Go') || !html.includes('content')) throw new Error('ui did not render');
 
 import.meta.resolve('@vanilla-web-starter/ui/styles.css');
-import.meta.resolve('@vanilla-web-starter/dom/jsx-runtime');
 for (const internal of [
   '@vanilla-web-starter/core/dist/session.js',
   '@vanilla-web-starter/core/src/session.ts',
-  '@vanilla-web-starter/dom/dist/reconcile.js',
+  '@vanilla-web-starter/dom/dist/lifecycle.js',
   '@vanilla-web-starter/ui/dist/theme.js',
 ]) {
   let reachable = true;

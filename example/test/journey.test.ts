@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
 import { screen, waitFor, within } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
-import { StrictMode } from '@vanilla-web-starter/dom';
-import { cleanup, renderRoot } from '@vanilla-web-starter/dom/testing';
+import { cleanup, render } from '@vanilla-web-starter/dom/testing';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createDemoServices, StarterRoot } from '../src/app/StarterRoot';
+import { createDemoServices, createStarterRoot } from '../src/app/StarterRoot';
 import { failureMessage, Strings } from '../src/l10n/strings';
 
 afterEach(cleanup);
@@ -15,10 +14,8 @@ const tile = (title: RegExp) => screen.findByRole('button', { name: title });
 
 describe('task journey against the synthetic backend', () => {
   it('signs in, completes a task, recovers from failures, and isolates accounts', async () => {
-    renderRoot(
-      <StrictMode>
-        <StarterRoot createServices={() => createDemoServices({ latencyMs: 5 })} />
-      </StrictMode>,
+    render((scope) =>
+      createStarterRoot(scope, { createServices: () => createDemoServices({ latencyMs: 5 }) }),
     );
 
     // Sign in to account A and open its first task.
@@ -92,7 +89,9 @@ describe('task journey against the synthetic backend', () => {
   });
 
   it('is operable from the keyboard alone', async () => {
-    renderRoot(<StarterRoot createServices={() => createDemoServices({ latencyMs: 0 })} />);
+    render((scope) =>
+      createStarterRoot(scope, { createServices: () => createDemoServices({ latencyMs: 0 }) }),
+    );
     const user = userEvent.setup();
     (await button(Strings.accountA)).focus();
     await user.keyboard('{Enter}');

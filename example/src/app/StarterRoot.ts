@@ -1,9 +1,9 @@
 import { SessionCoordinator } from '@vanilla-web-starter/core';
-import { component } from '@vanilla-web-starter/dom';
+import type { Scope } from '@vanilla-web-starter/dom';
 import { MemoryTaskServer } from '../features/tasks/infrastructure/memoryTaskServer';
 import { SessionTaskRepository } from '../features/tasks/infrastructure/sessionTaskRepository';
-import { StarterApp } from './App';
-import { createOperationId, ServicesProvider, type AppServices } from './composition';
+import { createStarterApp } from './App';
+import { createOperationId, type AppServices } from './composition';
 
 /**
  * The demo's services: a fresh coordinator and an in-memory server. This is the only place that
@@ -23,20 +23,14 @@ export function createDemoServices(options: { latencyMs?: number } = {}): AppSer
   };
 }
 
-/** Owns the external coordinator, including its asynchronous shutdown on unmount. */
-export const StarterRoot = component<{ readonly createServices?: () => AppServices }>((ctx) => {
-  let services: AppServices | null = null;
-  ctx.onCleanup(() => {
-    const active = services;
-    services = null;
-    if (active) void active.coordinator.dispose().catch(() => {});
+/** Owns the external coordinator, including its asynchronous shutdown on scope disposal. */
+export function createStarterRoot(
+  scope: Scope,
+  options: { readonly createServices?: () => AppServices } = {},
+): HTMLDivElement {
+  const services = (options.createServices ?? createDemoServices)();
+  scope.onCleanup(() => {
+    void services.coordinator.dispose().catch(() => {});
   });
-  return ({ createServices = createDemoServices }) => {
-    if (!services) services = createServices();
-    return (
-      <ServicesProvider services={services}>
-        <StarterApp />
-      </ServicesProvider>
-    );
-  };
-});
+  return createStarterApp(scope, services);
+}
