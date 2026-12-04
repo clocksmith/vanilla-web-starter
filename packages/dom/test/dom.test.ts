@@ -9,6 +9,7 @@ import {
   mount,
   nextId,
   setAttr,
+  setChildren,
   setInputValue,
   setStyle,
   svg,
@@ -242,5 +243,21 @@ describe('@vanilla-web-starter/dom (pure imperative)', () => {
     expect(container.textContent).toBe('hello');
     unmount();
     expect(container.isConnected).toBe(false);
+  });
+
+  it('keeps unchanged child nodes attached and preserves focus in setChildren', () => {
+    const input = el('input', { type: 'text', value: 'hello' });
+    const sibling = el('span', null, 'v1');
+    const slot = el('div', null, input);
+    document.body.appendChild(slot);
+    input.focus();
+    expect(document.activeElement).toBe(input);
+
+    setChildren(slot, input, sibling);
+    expect(document.activeElement).toBe(input);
+    expect(slot.childNodes.length).toBe(2);
+
+    setChildren(slot, input, sibling);
+    expect(document.activeElement).toBe(input);
   });
 });

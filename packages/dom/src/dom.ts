@@ -97,13 +97,51 @@ export function appendChildren(parent: Node, ...children: readonly DomChild[]): 
   }
 }
 
-/** Replaces all children of `parent` with the supplied DOM children. */
+function collectChildren(
+  children: readonly DomChild[],
+  out: Array<Node | string> = [],
+): Array<Node | string> {
+  for (const child of children) {
+    if (child === null || child === undefined || typeof child === 'boolean') continue;
+    if (Array.isArray(child)) {
+      collectChildren(child, out);
+    } else if (child instanceof Node) {
+      if (child.nodeType === 11) out.push(...Array.from(child.childNodes));
+      else out.push(child);
+    } else {
+      out.push(String(child));
+    }
+  }
+  return out;
+}
+
+/** Replaces children of `parent`, keeping unchanged DOM nodes attached to preserve focus/state. */
 export function setChildren(
   parent: Element | DocumentFragment,
   ...children: readonly DomChild[]
 ): void {
-  parent.replaceChildren();
-  appendChildren(parent, ...children);
+  const items = collectChildren(children);
+  const existing = Array.from(parent.childNodes);
+  if (
+    existing.length === items.length &&
+    items.every((item, i) =>
+      typeof item === 'string'
+        ? existing[i]?.nodeType === 3 && existing[i].textContent === item
+        : existing[i] === item,
+    )
+  ) {
+    return;
+  }
+  const retained = new Set<Node>(items.filter((item): item is Node => item instanceof Node));
+  for (const node of existing) {
+    if (!retained.has(node)) node.parentNode?.removeChild(node);
+  }
+  let cursor = parent.firstChild;
+  for (const item of items) {
+    const nextNode = typeof item === 'string' ? document.createTextNode(item) : item;
+    if (cursor === nextNode) cursor = cursor.nextSibling;
+    else parent.insertBefore(nextNode, cursor);
+  }
 }
 
 /** Creates a DocumentFragment containing the supplied children. */
