@@ -18,6 +18,12 @@ export type Scope = {
     listener: (event: HTMLElementEventMap[K]) => void,
     options?: boolean | AddEventListenerOptions,
   ): Disposer;
+  listen(
+    target: EventTarget,
+    type: string,
+    listener: EventListener,
+    options?: boolean | AddEventListenerOptions,
+  ): Disposer;
   /** Subscribes to an external store (`(listener) => unsubscribe`) and unsubscribes on dispose. */
   subscribe(register: (listener: () => void) => Disposer, listener: () => void): Disposer;
   /** Creates a nested child scope that disposes on parent disposal and detaches on its own disposal. */
@@ -45,7 +51,12 @@ export function createScope(): Scope {
         cleanups.delete(fn);
       };
     },
-    listen(target, type, listener, options) {
+    listen(
+      target: EventTarget,
+      type: string,
+      listener: ((event: never) => void) | EventListener,
+      options?: boolean | AddEventListenerOptions,
+    ): Disposer {
       if (isDisposed) return () => {};
       const wrapped = listener as EventListener;
       target.addEventListener(type, wrapped, options);
