@@ -23,14 +23,26 @@ scopes:
 - `keyedList(container, keyOf, createRow)` — updates keyed rows in place and disposes removed rows cleanly.
 - `createScope()` — hierarchical teardown (`onCleanup`, `listen`, `subscribe`, `child`, `dispose`) so listeners, timers, and store subscriptions never leak.
 - `createSignal(initial)` / `batch(fn)` — minimal synchronous observable values with batched notification.
+- `scope.bind(store, select, apply, equals?)` — keeps existing DOM in step with one slice of a store: applies now, again only when the selection changes, and stops with the scope. Each view binds what it shows, so no shared render function has to remember every view. `shallowEqual` is the comparison for selections that build an array or object.
+- `createEmitter<T>()` — typed change events for updates that are not a single value; `scope.subscribe(emitter.subscribe, listener)` passes the event through. `keyedList(...).get(key)` returns one live row for a targeted update.
 - `mount(container, (scope) => node)` — mounts an imperative root view and returns `{ unmount }`.
 - `@vanilla-web-starter/dom/testing` — `render()` and `cleanup()` test helpers for jsdom.
+
+## Controls
+
+`packages/ui` ships the controls apps keep needing, each `createX(props) -> { element, update }`:
+`createTextField`, `createComposer`, `createToggleGroup`, `createStatus`, `createSelectableList`,
+`createLog` (with `followBottom`), `createGrid`, `createSplitLayout`, plus buttons, notices and
+`createAsyncContent`. `isPrimaryModifier(event)` and `isComposingKey(event)` answer the two keyboard
+questions every shortcut handler asks. A control only one app needs goes in `example/src/controls/`
+with its own stylesheet, not in `packages/ui`.
 
 ## Run and verify
 
 ```sh
 npm install
-./tool/check.sh   # prettier, tsc -b, test typecheck, boundaries, vitest, consumer pack check, vite build
+./tool/check.sh   # prettier, tsc -b, test typecheck, boundaries, vitest, consumer pack check, vite build, browser smoke
+npm run check:quick   # the same without packing, the production build and the browser
 npm run dev       # build packages and serve the example
 ```
 
