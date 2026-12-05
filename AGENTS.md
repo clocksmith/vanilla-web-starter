@@ -12,8 +12,8 @@ and hooks.
 
 - Follow the ownership and lifecycle rules in the [architecture contract](docs/architecture.md)
   and the DOM runtime inventory in the [README](README.md).
-- `packages/core` is plain TypeScript: session lifecycle, typed failures, safe diagnostics, and
-  undo history.
+- `packages/core` is plain TypeScript: session lifecycle, typed failures, safe diagnostics, a
+  store, load-then-follow and undo history.
 - `packages/dom` is the zero-dependency imperative DOM and cleanup-scope runtime. Keep runtime
   dependencies at zero.
 - `packages/ui` contains tokens, layout, and accessible controls with in-place `.update()` handles
@@ -69,8 +69,11 @@ From state to DOM:
   you remove.
 - After every `await`, check `scope.disposed` (or pass `scope.signal`) before touching state or
   DOM, and ignore a response that is no longer the latest one asked for.
-- When a service both loads a snapshot and sends events, subscribe first, buffer events until the
-  snapshot arrives, then apply the buffered events in order.
+- When a service both loads a snapshot and sends events, use `followAfterLoad` from `core`: it
+  subscribes first, holds events until the snapshot arrives, then applies them in order, and
+  ignores everything after `stop()`.
+- State with no DOM lives in a `createStore` from `core` (the domain layer may not import the DOM
+  runtime); `scope.bind` reads it the same way it reads a signal.
 - `createHistory` in `core` keeps undo and redo order; a step can be a group of edits.
 
 ## Validation
