@@ -95,6 +95,21 @@ describe('scope.bind', () => {
     ]);
   });
 
+  it('applies once with the newest value when the source notifies during subscribe', () => {
+    let state = 'idle';
+    const store = {
+      get: () => state,
+      subscribe(listener: () => void) {
+        state = 'loading';
+        listener();
+        return () => {};
+      },
+    };
+    const apply = vi.fn();
+    createScope().bind(store, (s) => s, apply);
+    expect(apply.mock.calls).toEqual([['loading', undefined]]);
+  });
+
   it('works with an app store that only exposes get and subscribe', () => {
     const changed = createEmitter();
     let state = { open: 't1' };

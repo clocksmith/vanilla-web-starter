@@ -155,6 +155,7 @@ export function createScope(): Scope {
     ): Disposer {
       if (isDisposed) return () => {};
       let current = select(source.get());
+      let applied = false;
       const off = scope.subscribe(
         (listener: () => void) => source.subscribe(listener),
         () => {
@@ -162,9 +163,12 @@ export function createScope(): Scope {
           if (equals(current, next)) return;
           const previous = current;
           current = next;
-          apply(next, previous);
+          // A source may notify while it is being subscribed to (for example to start loading).
+          // The first apply below then already sees the newest value.
+          if (applied) apply(next, previous);
         },
       );
+      applied = true;
       apply(current, undefined);
       return off;
     },

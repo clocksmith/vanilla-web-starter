@@ -1,5 +1,12 @@
 import { AppFailure, type SessionHandle } from '@vanilla-web-starter/core';
-import { keyedList, setChildren, type DomChild, type Scope } from '@vanilla-web-starter/dom';
+import {
+  keyedList,
+  setChildren,
+  shallowEqual,
+  type DomChild,
+  type Readable,
+  type Scope,
+} from '@vanilla-web-starter/dom';
 import {
   ActionGroup,
   BodyCopy,
@@ -17,7 +24,7 @@ import {
   createStatusBadge,
 } from '@vanilla-web-starter/ui';
 import { failureMessage, Strings } from '../../../l10n/strings';
-import type { TaskRepository, TaskResource } from '../domain/task';
+import type { TaskListResource, TaskRepository, TaskResource } from '../domain/task';
 
 function TaskStatus(resource: TaskResource): HTMLSpanElement {
   return StatusBadge(taskStatusProps(resource));
@@ -81,40 +88,48 @@ export function createTaskListScreen(
     onRetry: refresh,
   });
 
-  const renderState = () => {
-    const raw = repository ? repository.listSnapshot() : null;
-    const data = raw?.sessionKey === session.key ? raw : null;
-    const tasks = data?.tasks.filter((resource) => resource.task) ?? [];
-    const listLoading = data ? data.loading || (!data.loaded && !data.failure) : true;
-    rows.update(tasks);
+  // The list as this session may see it. Watching also starts the first load.
+  const list: Readable<TaskListResource | null> = {
+    get: () => {
+      const raw = repository?.listSnapshot();
+      return raw?.sessionKey === session.key ? raw : null;
+    },
+    subscribe: (onChange) => repository?.watchList(onChange) ?? (() => {}),
+  };
+  const visibleTasks = (data: TaskListResource | null) =>
+    data?.tasks.filter((resource) => resource.task) ?? [];
+  const isLoading = (data: TaskListResource | null) =>
+    data ? data.loading || (!data.loaded && !data.failure) : true;
+
+  // Each view binds the slice it shows. Adding a view that reads the list means adding a bind
+  // here, not finding and extending a shared render function.
+  scope.bind(list, visibleTasks, (tasks) => rows.update(tasks), shallowEqual);
+  scope.bind(list, isLoading, (loading) => {
     refreshButton.update({
       label: Strings.refresh,
-      onPress: repository && !listLoading ? refresh : undefined,
+      onPress: repository && !loading ? refresh : undefined,
     });
-    asyncView.update({
-      loadingLabel: Strings.loading,
-      emptyLabel: Strings.empty,
-      retryLabel: Strings.retry,
-      loading: listLoading,
-      errorMessage: data?.failure ? failureMessage(data.failure) : undefined,
-      onRetry: refresh,
-      content: tasks.length === 0 ? null : listSection,
-    });
-  };
-
-  if (repository) {
-    let rendered = false;
-    scope.subscribe(
-      (fn) => repository.watchList(fn),
-      () => {
-        rendered = true;
-        renderState();
-      },
-    );
-    if (!rendered) renderState();
-  } else {
-    renderState();
-  }
+  });
+  scope.bind(
+    list,
+    (data) => ({
+      loading: isLoading(data),
+      failure: data?.failure,
+      hasTasks: visibleTasks(data).length > 0,
+    }),
+    ({ loading, failure, hasTasks }) => {
+      asyncView.update({
+        loadingLabel: Strings.loading,
+        emptyLabel: Strings.empty,
+        retryLabel: Strings.retry,
+        loading,
+        errorMessage: failure ? failureMessage(failure) : undefined,
+        onRetry: refresh,
+        content: hasTasks ? listSection : null,
+      });
+    },
+    shallowEqual,
+  );
 
   return PageSurface({
     title: Strings.tasks,
@@ -286,19 +301,13 @@ export function createTaskDetailScreen(
     });
   };
 
-  if (repository) {
-    let rendered = false;
-    scope.subscribe(
-      (fn) => repository.watch(taskId, fn),
-      () => {
-        rendered = true;
-        renderState();
-      },
-    );
-    if (!rendered) renderState();
-  } else {
-    renderState();
-  }
+  // The detail form is one unit whose parts depend on each other and on the local draft, so it
+  // binds the whole resource and lays itself out in `renderState`.
+  const detail: Readable<TaskResource | null> = {
+    get: () => repository?.snapshot(taskId) ?? null,
+    subscribe: (onChange) => repository?.watch(taskId, onChange) ?? (() => {}),
+  };
+  scope.bind(detail, (resource) => resource, renderState);
 
   return PageSurface({
     title: Strings.taskDetail,
