@@ -156,6 +156,12 @@ const cases = [
     fails: /Tab never reached 1 visible focusable element\(s\): <button#c>/,
   },
   {
+    name: 'app steps that only look at the page',
+    html: page('<button>Save</button>'),
+    appSmoke: (driver) => driver.waitFor(() => document.querySelector('button') !== null),
+    fails: /never clicked, pressed a key or typed/,
+  },
+  {
     name: 'a page with nothing focusable passes',
     html: page(`<h1>Read only</h1><p>Nothing to press here.</p>`),
   },

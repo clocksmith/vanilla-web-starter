@@ -7,8 +7,9 @@
 //   3. fails when the page is wider than the viewport (horizontal overflow),
 //   4. presses Tab and fails when focus does not move, gets stuck on one element, or never
 //      reaches a visible focusable element,
-//   5. then, if example/test/smoke.mjs exists, loads the app again and calls the function that
-//      file exports, so steps that belong to one app live with that app.
+//   5. then loads the app again and calls the function example/test/smoke.mjs exports, so steps
+//      that belong to one app live with that app. That function must operate the app (click,
+//      press or type at least once); a missing file or steps that only look at the page fail.
 //
 // App steps: example/test/smoke.mjs
 //
@@ -973,7 +974,21 @@ async function checkViewport(cdp, baseUrl, viewport, appSmoke, contentTimeout) {
 
   if (appSmoke) {
     await run('app steps', async (opened) => {
-      await appSmoke(opened.page, { viewport });
+      // Steps that only look at the page prove nothing the general checks did not. Count what the
+      // steps actually do to it.
+      let actions = 0;
+      const counted = { ...opened.page };
+      for (const name of ['click', 'press', 'type']) {
+        counted[name] = (...args) => {
+          actions += 1;
+          return opened.page[name](...args);
+        };
+      }
+      await appSmoke(counted, { viewport });
+      if (actions === 0 && process.env.SMOKE_ALLOW_PASSIVE !== '1')
+        throw new Error(
+          'example/test/smoke.mjs never clicked, pressed a key or typed. Drive each thing a person can do in the app at least once and check what the page shows afterwards; unit tests in jsdom do not show focus, layout or timing faults. (Set SMOKE_ALLOW_PASSIVE=1 for an app with nothing to operate.)',
+        );
       await opened.page.expectNoOverflow('the screen the app steps ended on');
     });
     notes.push('app steps passed');
@@ -1040,6 +1055,10 @@ async function main() {
       `Missing built web output at ${DIST_DIR}. Run "npm run build --workspace example" first.`,
     );
   const appSmoke = await loadAppSmoke(APP_SMOKE_FILE);
+  if (!appSmoke && process.env.SMOKE_ALLOW_PASSIVE !== '1')
+    throw new Error(
+      `Missing ${APP_SMOKE_FILE}. Write the app's own steps there: drive each thing a person can do at least once. (Set SMOKE_ALLOW_PASSIVE=1 for an app with nothing to operate.)`,
+    );
   const browser = await browserOrSkip('Browser smoke');
   if (!browser) return;
   console.log(`Browser: ${browser.path} (${browser.source})`);

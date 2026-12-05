@@ -1,8 +1,8 @@
 // This app's own browser smoke steps. tool/smoke_browser.mjs runs the checks every app needs
 // (clean load, no horizontal overflow, Tab order) and then calls this function once per viewport,
 // on a freshly loaded page with empty storage. The `page` driver is described at the top of
-// tool/smoke_browser.mjs. Replace these steps when you replace the example app; delete this file
-// if the app needs no steps of its own.
+// tool/smoke_browser.mjs. Replace these steps when you replace the example app. The steps must
+// operate the app: drive each thing a person can do at least once and check what the page shows.
 //
 // Steps for the starter's task example: sign in by keyboard, complete a task by keyboard, then
 // switch accounts while a completion is still in flight and check nothing leaks across.

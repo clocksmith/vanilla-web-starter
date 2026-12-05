@@ -16,6 +16,9 @@
 !/vitest.config.ts
 !/.prettierrc.json
 
+# Service modules handed to the app are used as given, never reformatted.
+example/src/services
+
 # Generated output inside the folders above.
 node_modules
 dist

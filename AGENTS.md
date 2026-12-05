@@ -39,9 +39,13 @@ Where code goes:
 | Screens: read stores, compose controls                       | `features/<name>/presentation`                      |
 | A control any app could use                                  | `packages/ui`                                       |
 
-Screens do not create elements; controls do. Do not put app-specific controls in `packages/ui`.
+Screens do not create elements; controls do. A control takes props and callbacks and returns
+`{ element, update }`. It never holds a service, a store or app state, and the app is never one big
+control: state and rules live in `domain`, and a screen in `presentation` connects them to controls.
+Do not put app-specific controls in `packages/ui`.
 
-Check `packages/ui` before writing a control. It has a text field, a composer (textarea with a
+Read [packages/ui/README.md](packages/ui/README.md) before writing a control: it lists what each
+control renders, so you can tell whether it fits. The package has a text field, a composer (textarea with a
 submit key that is safe during IME composition), a toggle group, a status readout, a selectable
 list, a log that follows the bottom without moving a reader who scrolled up, an editable ARIA grid
 with keyboard navigation, a split layout, buttons, notices and loading/error content. Each returns
@@ -79,7 +83,11 @@ From state to DOM:
 - The gate prints one line per step and names the step that failed. A boundary error names the
   layers and their paths; move the file, do not edit `tool/architecture.json` to excuse it.
 - `tool/smoke_browser.mjs` checks any app (clean load, no horizontal overflow, Tab order) and then
-  runs `example/test/smoke.mjs`. Do not rewrite the tool; write the app's steps.
+  runs `example/test/smoke.mjs`. Do not rewrite the tool; write the app's steps. They must operate
+  the app: drive each thing a person can do at least once, including the awkward orders (type while
+  data arrives, switch away and back), and check what the page shows. jsdom tests do not show
+  focus, scroll or timing faults; this is the only gate step that does.
+- Modules in `example/src/services/` are used as given: do not edit or reformat them.
 - Formatting covers only the paths named in `.prettierignore`.
 - Rebuild (`npm run build`) after changing a package before running the example or its tests.
 - Add meaningful tests for lifecycle races, stale responses, cleanup and component interaction.
