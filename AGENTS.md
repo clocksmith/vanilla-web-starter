@@ -24,7 +24,10 @@ and hooks.
 
 - `tool/architecture.json` defines checked ownership; `docs/architecture.md` owns the component
   map and lifecycle rules.
-- Run `npm run check` (`bash tool/check.sh`) to verify formatting, project references, test types,
-  architecture boundaries, all tests, consumer packing, and the production Vite build.
+- Run the touched package's tests (`npx vitest run packages/core`, `packages/dom`, `packages/ui`,
+  `example` or `tool`); reserve the full `tool/check.sh` for releases and cross-package or `tool/`
+  changes.
+- Rebuild (`npm run build`) after changing a package before running the example or its tests.
+- Add meaningful tests for lifecycle races, stale responses, cleanup and component interaction.
 - Preserve unrelated files. Use plain language and no emojis. Do not publish or deploy without
   user direction.
