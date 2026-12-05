@@ -117,8 +117,17 @@
     "XMLHttpRequest",
     "WebSocket",
     "EventSource",
+    "Worker",
+    "BroadcastChannel",
     "crypto",
+    "globalThis",
+    "self",
     "process"
   ],
-  "markupAttributes": ["className", "style", "dangerouslySetInnerHTML"]
+  "markupAttributes": ["className", "style", "dangerouslySetInnerHTML"],
+  "forbiddenDomMutations": ["innerHTML", "outerHTML", "className", "cssText", "style"],
+  "forbiddenDomCalls": ["insertAdjacentHTML"],
+  "forbiddenStyleAttrs": ["style", "class"],
+  "htmlEntry": "example/index.html",
+  "styleRoots": ["packages/ui"]
 }

@@ -341,4 +341,127 @@ describe('@vanilla-web-starter/dom (pure imperative)', () => {
     ).toThrow('listener boom');
     expect(seenB).toEqual([2]);
   });
+
+  it('halts unbatched and batched signal feedback loops without poisoning subsequent updates', () => {
+    const a = createSignal(0);
+    const b = createSignal(0);
+    let steps = 0;
+    const offA = a.subscribe((v) => {
+      steps += 1;
+      b.set(v + 1);
+    });
+    const offB = b.subscribe((v) => {
+      steps += 1;
+      a.set(v + 1);
+    });
+
+    expect(() => a.set(1)).toThrow(/cycle/i);
+    expect(steps).toBeLessThan(250);
+
+    offA();
+    offB();
+
+    const cleanLog: number[] = [];
+    a.subscribe((v) => cleanLog.push(v));
+    a.set(999);
+    expect(cleanLog).toEqual([999]);
+
+    const c = createSignal(0);
+    const d = createSignal(0);
+    const offC = c.subscribe((v) => d.set(v + 1));
+    const offD = d.subscribe((v) => c.set(v + 1));
+    expect(() => batch(() => c.set(1))).toThrow(/cycle/i);
+    offC();
+    offD();
+
+    batch(() => c.set(500));
+    expect(c.get()).toBe(500);
+  });
+
+  it('unsubscribes immediately if synchronous subscribe callback disposes the scope', () => {
+    const scope = createScope();
+    const unsub = vi.fn();
+    const listener = vi.fn();
+    let emit: (() => void) | undefined;
+
+    scope.subscribe((fn) => {
+      emit = fn;
+      scope.dispose();
+      fn();
+      return unsub;
+    }, listener);
+
+    expect(scope.disposed).toBe(true);
+    expect(unsub).toHaveBeenCalledTimes(1);
+    expect(listener).not.toHaveBeenCalled();
+    emit?.();
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('always clears mounted DOM even when unmount or failed mount cleanup throws', () => {
+    const host = document.createElement('div');
+    const handle = mount(host, (scope) => {
+      scope.onCleanup(() => {
+        throw new Error('unmount boom');
+      });
+      return el('p', null, 'mounted');
+    });
+    expect(host.textContent).toBe('mounted');
+    expect(() => handle.unmount()).toThrow('unmount boom');
+    expect(host.childNodes.length).toBe(0);
+
+    const failHost = document.createElement('div');
+    expect(() =>
+      mount(failHost, (scope) => {
+        failHost.appendChild(el('span', null, 'partial'));
+        scope.onCleanup(() => {
+          throw new Error('cleanup boom');
+        });
+        throw new Error('build boom');
+      }),
+    ).toThrow('build boom');
+    expect(failHost.childNodes.length).toBe(0);
+  });
+
+  it('aborts scope.signal and cancels timeout, interval, and raf deterministically on dispose', () => {
+    vi.useFakeTimers();
+    try {
+      const scope = createScope();
+      const abortListener = vi.fn();
+      scope.signal.addEventListener('abort', abortListener);
+
+      const onTimeout = vi.fn();
+      const onInterval = vi.fn();
+      const onRaf = vi.fn();
+      scope.timeout(onTimeout, 100);
+      scope.interval(onInterval, 50);
+      scope.raf(onRaf);
+
+      vi.advanceTimersByTime(100);
+      expect(onTimeout).toHaveBeenCalledTimes(1);
+      expect(onInterval).toHaveBeenCalledTimes(2);
+
+      const pendingTimeout = vi.fn();
+      scope.timeout(pendingTimeout, 200);
+      scope.dispose();
+
+      expect(scope.signal.aborted).toBe(true);
+      expect(abortListener).toHaveBeenCalledTimes(1);
+
+      vi.advanceTimersByTime(500);
+      expect(onInterval).toHaveBeenCalledTimes(2);
+      expect(pendingTimeout).not.toHaveBeenCalled();
+
+      // Already-disposed scope exposes an already-aborted signal and no-ops timers.
+      expect(scope.signal.aborted).toBe(true);
+      const deadFn = vi.fn();
+      scope.timeout(deadFn, 10);
+      scope.interval(deadFn, 10);
+      scope.raf(deadFn);
+      vi.advanceTimersByTime(50);
+      expect(deadFn).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

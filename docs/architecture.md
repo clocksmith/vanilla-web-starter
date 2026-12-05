@@ -40,8 +40,5 @@
 - **Presentation guards:** Repository snapshots check `raw?.sessionKey === session.key` so one
   account can never render another's state, and repositories check `session.isActive` after every
   async boundary.
-- **DOM & focus guarantees:** `setChildren` removes unretained nodes first and keeps surviving
-  child nodes attached so active focus survives updates (including `AsyncContent` loading
-  transitions); `keyedList` updates surviving rows in place and disposes removed ones; interactive
-  controls mutate existing DOM inputs in place (`setInputValue`) instead of recreating them; `svg()`
-  constructs elements in `SVG_NS`.
+- **Scope & DOM guarantees:** `Scope` owns event listeners, store subscriptions (re-checking disposal immediately after `register()`), `timeout`, `interval`, `raf`, and `AbortSignal`. Signal updates run through a single cycle-guarded drain so feedback loops throw cleanly without poisoning subsequent updates. `mount()` and `unmount()` always clear the mount container even when cleanup throws. `setChildren` removes unretained nodes first and keeps surviving child nodes attached so active focus survives updates (including `AsyncContent` loading transitions); `keyedList` updates surviving rows in place and disposes removed ones; interactive controls mutate existing DOM inputs in place (`setInputValue`) instead of recreating them; `svg()` constructs elements in `SVG_NS`.
+- **Boundary & style checks:** `tool/check_boundaries.mjs` tracks lexical scope for platform globals (so parameter shadowing in one function never masks globals elsewhere and `globalThis` / unbound `self` are caught), enforces `domSymbols` uniformly across static, dynamic, namespace, re-export, and `import()` type forms, blocks imperative DOM HTML/style/class mutation outside `packages/ui`, and keeps stylesheets owned by `packages/ui/styles.css` with no `<style>` or `style=` attributes in `example/index.html`.

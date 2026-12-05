@@ -18,7 +18,7 @@ export type NoticeHostHandle = {
  */
 export function createNoticeHost(scope: Scope, options: NoticeHostOptions = {}): NoticeHostHandle {
   const duration = options.durationMs ?? 4000;
-  let timer: ReturnType<typeof setTimeout> | null = null;
+  let cancelTimer: (() => void) | null = null;
 
   const region = el('div', {
     className: 'ui-notice',
@@ -27,26 +27,19 @@ export function createNoticeHost(scope: Scope, options: NoticeHostOptions = {}):
     dataset: { visible: false },
   });
 
-  const clearTimer = () => {
-    if (!timer) return;
-    clearTimeout(timer);
-    timer = null;
-  };
-
   const notify: Notify = (next) => {
     if (scope.disposed) return;
-    clearTimer();
+    cancelTimer?.();
+    cancelTimer = null;
     region.replaceChildren(next === '' ? '' : el('span', null, next));
     region.dataset.visible = String(next !== '');
     if (next === '') return;
-    timer = setTimeout(() => {
+    cancelTimer = scope.timeout(() => {
+      cancelTimer = null;
       region.replaceChildren();
       region.dataset.visible = 'false';
-      timer = null;
     }, duration);
   };
-
-  scope.onCleanup(clearTimer);
 
   return {
     element: fragment(options.children, region),

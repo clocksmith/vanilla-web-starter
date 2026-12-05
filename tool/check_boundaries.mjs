@@ -11,8 +11,9 @@ import { fileURLToPath } from 'node:url';
 
 const posix = (path) => path.split(sep).join('/');
 
-function listSourceFiles(root, sourceRoot, extensions, violations) {
+function listSourceFiles(root, sourceRoot, extensions, violations, styleRoots = []) {
   const files = [];
+  const allowCss = styleRoots.some((sr) => sourceRoot === sr || sourceRoot.startsWith(`${sr}/`));
   const walk = (dir) => {
     for (const name of readdirSync(dir).sort()) {
       const full = join(dir, name);
@@ -26,6 +27,13 @@ function listSourceFiles(root, sourceRoot, extensions, violations) {
         });
       } else if (info.isDirectory()) {
         walk(full);
+      } else if (name.endsWith('.css') && !allowCss) {
+        violations.push({
+          file: rel,
+          rule: 'style-ownership',
+          message:
+            'Stylesheets belong in packages/ui, not inside application feature or app sources.',
+        });
       } else if (extensions.some((extension) => name.endsWith(extension))) {
         files.push(rel);
       }
@@ -49,17 +57,16 @@ function layerOf(file, policy) {
   return matches.length === 1 ? matches[0] : matches.length === 0 ? null : matches;
 }
 
-/** Walks a Babel AST with parent links, without a traversal library. */
-function walkAst(node, visit, parent = null, key = null) {
-  if (!node || typeof node.type !== 'string') return;
-  visit(node, parent, key);
-  for (const [childKey, value] of Object.entries(node)) {
-    if (childKey === 'loc' || childKey === 'start' || childKey === 'end' || childKey === 'range')
-      continue;
-    if (Array.isArray(value)) for (const child of value) walkAst(child, visit, node, childKey);
-    else if (value && typeof value === 'object') walkAst(value, visit, node, childKey);
-  }
-}
+const SKIP_AST_KEYS = new Set([
+  'loc',
+  'start',
+  'end',
+  'range',
+  'extra',
+  'leadingComments',
+  'trailingComments',
+  'innerComments',
+]);
 
 const literal = (node) =>
   node?.type === 'StringLiteral'
@@ -67,6 +74,111 @@ const literal = (node) =>
     : node?.type === 'TemplateLiteral' && node.expressions.length === 0
       ? node.quasis[0].value.cooked
       : null;
+
+function memberName(node) {
+  if (!node || (node.type !== 'MemberExpression' && node.type !== 'OptionalMemberExpression'))
+    return null;
+  if (!node.computed && node.property?.type === 'Identifier') return node.property.name;
+  if (node.computed) return literal(node.property);
+  return null;
+}
+
+function qualifierRootName(node) {
+  let cur = node;
+  while (cur?.type === 'TSQualifiedName') cur = cur.left;
+  return cur?.type === 'Identifier' ? cur.name : null;
+}
+
+function bindPatternNames(pattern, out) {
+  if (!pattern || typeof pattern !== 'object') return;
+  switch (pattern.type) {
+    case 'Identifier':
+      out.add(pattern.name);
+      return;
+    case 'RestElement':
+      bindPatternNames(pattern.argument, out);
+      return;
+    case 'AssignmentPattern':
+      bindPatternNames(pattern.left, out);
+      return;
+    case 'ArrayPattern':
+      for (const item of pattern.elements ?? []) bindPatternNames(item, out);
+      return;
+    case 'ObjectPattern':
+      for (const prop of pattern.properties ?? []) {
+        if (prop.type === 'RestElement') bindPatternNames(prop.argument, out);
+        else if (prop.type === 'ObjectProperty') bindPatternNames(prop.value, out);
+      }
+      return;
+    case 'TSParameterProperty':
+      bindPatternNames(pattern.parameter, out);
+      return;
+  }
+}
+
+const FUNCTION_NODE_TYPES = new Set([
+  'FunctionDeclaration',
+  'FunctionExpression',
+  'ArrowFunctionExpression',
+  'ClassMethod',
+  'ObjectMethod',
+  'ObjectProperty', // handled only if not function
+]);
+
+function hoistFunctionDeclsAndVars(node, out) {
+  if (!node || typeof node !== 'object') return;
+  if (
+    node.type === 'FunctionDeclaration' ||
+    node.type === 'FunctionExpression' ||
+    node.type === 'ArrowFunctionExpression' ||
+    node.type === 'ClassMethod' ||
+    node.type === 'ObjectMethod'
+  ) {
+    if (node.type === 'FunctionDeclaration' && node.id) out.add(node.id.name);
+    return;
+  }
+  if (node.type === 'VariableDeclaration' && node.kind === 'var') {
+    for (const decl of node.declarations) bindPatternNames(decl.id, out);
+    return;
+  }
+  for (const [k, v] of Object.entries(node)) {
+    if (SKIP_AST_KEYS.has(k)) continue;
+    if (Array.isArray(v)) for (const c of v) hoistFunctionDeclsAndVars(c, out);
+    else if (v && typeof v === 'object' && typeof v.type === 'string')
+      hoistFunctionDeclsAndVars(v, out);
+  }
+}
+
+function collectBlockDeclarations(statements, out) {
+  for (const stmt of statements ?? []) {
+    if (!stmt || typeof stmt !== 'object') continue;
+    if (stmt.type === 'VariableDeclaration' && stmt.kind !== 'var') {
+      for (const decl of stmt.declarations) bindPatternNames(decl.id, out);
+    } else if (stmt.type === 'ClassDeclaration' && stmt.id) {
+      out.add(stmt.id.name);
+    } else if (stmt.type === 'FunctionDeclaration' && stmt.id) {
+      out.add(stmt.id.name);
+    } else if (stmt.type === 'ImportDeclaration') {
+      for (const spec of stmt.specifiers) out.add(spec.local.name);
+    } else if (stmt.type === 'TSImportEqualsDeclaration' && stmt.id) {
+      out.add(stmt.id.name);
+    } else if (
+      (stmt.type === 'ExportNamedDeclaration' || stmt.type === 'ExportDefaultDeclaration') &&
+      stmt.declaration
+    ) {
+      collectBlockDeclarations([stmt.declaration], out);
+    } else if (stmt.type === 'SwitchCase') {
+      collectBlockDeclarations(stmt.consequent, out);
+    }
+  }
+}
+
+function isDeclaredInScopes(name, scopes) {
+  for (let i = scopes.length - 1; i >= 0; i -= 1) {
+    if (scopes[i].has(name)) return true;
+  }
+  return false;
+}
 
 /** Everything the policy cares about in one file. */
 export function inspectSource(code, file) {
@@ -77,61 +189,149 @@ export function inspectSource(code, file) {
     errorRecovery: false,
   });
   const specifiers = [];
+  const moduleReferences = [];
   const unresolvable = [];
-  const domImports = [];
   const intrinsicElements = [];
   const markupAttributes = [];
-  const identifiers = [];
-  const declared = new Set();
+  const domMutations = [];
+  const unboundIdentifiers = [];
+  const scopes = [];
 
-  const declare = (pattern) =>
-    walkAst(pattern, (node, parent, key) => {
-      if (
-        node.type === 'Identifier' &&
-        !(parent?.type === 'ObjectProperty' && key === 'key' && !parent.computed)
-      ) {
-        declared.add(node.name);
-      }
-    });
+  const recordModule = (specifier, kind, names = [], hasWildcardOrDefault = false) => {
+    specifiers.push(specifier);
+    moduleReferences.push({ specifier, kind, names, hasWildcardOrDefault });
+  };
 
-  walkAst(ast.program, (node, parent, key) => {
+  function walkNode(node, parent = null, key = null) {
+    if (!node || typeof node.type !== 'string') return;
+
+    let pushedScope = false;
+    const pushScope = (names) => {
+      scopes.push(names);
+      pushedScope = true;
+    };
+
     switch (node.type) {
-      case 'ImportDeclaration': {
-        specifiers.push(node.source.value);
-        for (const specifier of node.specifiers) declared.add(specifier.local.name);
-        if (node.source.value === '@vanilla-web-starter/dom') {
-          for (const specifier of node.specifiers) {
-            domImports.push(
-              specifier.type === 'ImportSpecifier'
-                ? (specifier.imported.name ?? specifier.imported.value)
-                : specifier.type === 'ImportDefaultSpecifier'
-                  ? 'default'
-                  : '*',
-            );
-          }
+      case 'Program': {
+        const names = new Set();
+        collectBlockDeclarations(node.body, names);
+        for (const stmt of node.body) hoistFunctionDeclsAndVars(stmt, names);
+        pushScope(names);
+        break;
+      }
+      case 'FunctionDeclaration':
+      case 'FunctionExpression':
+      case 'ArrowFunctionExpression':
+      case 'ClassMethod':
+      case 'ObjectMethod': {
+        const names = new Set();
+        if (
+          (node.type === 'FunctionDeclaration' || node.type === 'FunctionExpression') &&
+          node.id
+        ) {
+          names.add(node.id.name);
+        }
+        for (const p of node.params ?? []) bindPatternNames(p, names);
+        if (node.body?.type === 'BlockStatement') {
+          collectBlockDeclarations(node.body.body, names);
+          hoistFunctionDeclsAndVars(node.body, names);
+        }
+        pushScope(names);
+        break;
+      }
+      case 'BlockStatement': {
+        const isFnBody =
+          parent &&
+          [
+            'FunctionDeclaration',
+            'FunctionExpression',
+            'ArrowFunctionExpression',
+            'ClassMethod',
+            'ObjectMethod',
+          ].includes(parent.type) &&
+          key === 'body';
+        if (!isFnBody) {
+          const names = new Set();
+          collectBlockDeclarations(node.body, names);
+          pushScope(names);
         }
         break;
       }
+      case 'ForStatement':
+      case 'ForInStatement':
+      case 'ForOfStatement': {
+        const declNode = node.type === 'ForStatement' ? node.init : node.left;
+        if (declNode?.type === 'VariableDeclaration' && declNode.kind !== 'var') {
+          const names = new Set();
+          for (const d of declNode.declarations) bindPatternNames(d.id, names);
+          pushScope(names);
+        }
+        break;
+      }
+      case 'CatchClause': {
+        if (node.param) {
+          const names = new Set();
+          bindPatternNames(node.param, names);
+          pushScope(names);
+        }
+        break;
+      }
+      case 'SwitchStatement': {
+        const names = new Set();
+        collectBlockDeclarations(node.cases, names);
+        pushScope(names);
+        break;
+      }
+      case 'ClassExpression': {
+        if (node.id) pushScope(new Set([node.id.name]));
+        break;
+      }
+      case 'ImportDeclaration': {
+        const names = [];
+        let hasWildcardOrDefault = node.specifiers.length === 0;
+        for (const specifier of node.specifiers) {
+          if (specifier.type === 'ImportSpecifier') {
+            names.push(specifier.imported.name ?? specifier.imported.value);
+          } else {
+            hasWildcardOrDefault = true;
+          }
+        }
+        recordModule(node.source.value, 'import', names, hasWildcardOrDefault);
+        break;
+      }
       case 'ExportNamedDeclaration':
+        if (node.source) {
+          const names = [];
+          let hasWildcardOrDefault = false;
+          for (const spec of node.specifiers ?? []) {
+            if (spec.type === 'ExportNamespaceSpecifier') hasWildcardOrDefault = true;
+            else if (spec.local) names.push(spec.local.name ?? spec.local.value);
+          }
+          recordModule(node.source.value, 'export-named', names, hasWildcardOrDefault);
+        }
+        break;
       case 'ExportAllDeclaration':
-        if (node.source) specifiers.push(node.source.value);
+        if (node.source) recordModule(node.source.value, 'export-all', [], true);
         break;
       case 'TSImportType': {
         const value =
           literal(node.source) ?? literal(node.argument) ?? literal(node.argument?.literal);
         if (value === null) unresolvable.push('import type');
-        else specifiers.push(value);
+        else {
+          const rootName = qualifierRootName(node.qualifier);
+          recordModule(value, 'import-type', rootName ? [rootName] : [], !rootName);
+        }
         break;
       }
       case 'TSImportEqualsDeclaration':
         if (node.moduleReference?.type === 'TSExternalModuleReference') {
-          specifiers.push(node.moduleReference.expression.value);
+          recordModule(node.moduleReference.expression.value, 'require', [], true);
         }
         break;
       case 'ImportExpression': {
         const value = literal(node.source);
         if (value === null) unresolvable.push('dynamic import');
-        else specifiers.push(value);
+        else recordModule(value, 'dynamic-import', [], true);
         break;
       }
       case 'CallExpression': {
@@ -140,7 +340,39 @@ export function inspectSource(code, file) {
         if (isImport || isRequire) {
           const value = literal(node.arguments[0]);
           if (value === null) unresolvable.push(isImport ? 'dynamic import' : 'require');
-          else specifiers.push(value);
+          else recordModule(value, isImport ? 'dynamic-import' : 'require', [], true);
+        }
+        const calleeName = memberName(node.callee);
+        if (calleeName === 'insertAdjacentHTML') {
+          domMutations.push('insertAdjacentHTML()');
+        } else if (calleeName === 'setAttribute' || calleeName === 'removeAttribute') {
+          const attr = literal(node.arguments[0])?.toLowerCase();
+          if (attr === 'style' || attr === 'class') domMutations.push(`${calleeName}('${attr}')`);
+        } else if (
+          node.callee?.type === 'MemberExpression' ||
+          node.callee?.type === 'OptionalMemberExpression'
+        ) {
+          const objProp = memberName(node.callee.object);
+          if (objProp === 'classList') domMutations.push(`classList.${calleeName ?? 'call'}()`);
+          else if (
+            objProp === 'style' &&
+            (calleeName === 'setProperty' || calleeName === 'removeProperty')
+          ) {
+            domMutations.push(`style.${calleeName}()`);
+          }
+        }
+        break;
+      }
+      case 'AssignmentExpression': {
+        const target = node.left;
+        const prop = memberName(target);
+        if (prop && ['innerHTML', 'outerHTML', 'className', 'cssText', 'style'].includes(prop)) {
+          domMutations.push(prop);
+        } else if (
+          (target?.type === 'MemberExpression' || target?.type === 'OptionalMemberExpression') &&
+          memberName(target.object) === 'style'
+        ) {
+          domMutations.push(`style.${prop ?? '*'}`);
         }
         break;
       }
@@ -151,23 +383,6 @@ export function inspectSource(code, file) {
         break;
       case 'JSXAttribute':
         if (node.name.type === 'JSXIdentifier') markupAttributes.push(node.name.name);
-        break;
-      case 'VariableDeclarator':
-        declare(node.id);
-        break;
-      case 'FunctionDeclaration':
-      case 'FunctionExpression':
-      case 'ArrowFunctionExpression':
-      case 'ClassMethod':
-      case 'ObjectMethod':
-        if (node.id) declared.add(node.id.name);
-        for (const param of node.params) declare(param);
-        break;
-      case 'ClassDeclaration':
-        if (node.id) declared.add(node.id.name);
-        break;
-      case 'CatchClause':
-        if (node.param) declare(node.param);
         break;
       case 'Identifier': {
         const isMemberProperty =
@@ -181,34 +396,84 @@ export function inspectSource(code, file) {
             'ObjectProperty',
             'ObjectMethod',
             'ClassProperty',
+            'ClassPrivateProperty',
+            'ClassAccessorProperty',
             'ClassMethod',
             'TSPropertySignature',
             'TSMethodSignature',
+            'TSEnumMember',
           ].includes(parent?.type);
         const isTypeName = [
           'TSQualifiedName',
           'TSTypeReference',
           'TSExpressionWithTypeArguments',
+          'TSTypeParameter',
+          'TSTypeAliasDeclaration',
+          'TSInterfaceDeclaration',
+          'TSEnumDeclaration',
+          'TSModuleDeclaration',
+          'TSImportEqualsDeclaration',
         ].includes(parent?.type);
+        const isTsTypeParam =
+          parent?.type === 'TSFunctionType' ||
+          parent?.type === 'TSConstructorType' ||
+          parent?.type === 'TSIndexSignature';
         const isLabel = ['LabeledStatement', 'BreakStatement', 'ContinueStatement'].includes(
           parent?.type,
         );
-        const isImportName =
-          parent?.type?.startsWith('Import') || parent?.type?.startsWith('Export');
-        if (!isMemberProperty && !isKey && !isTypeName && !isLabel && !isImportName)
-          identifiers.push(node.name);
+        const isImportSpecifier = parent?.type?.startsWith('Import');
+        const isExportSpecifier =
+          parent?.type === 'ExportSpecifier' || parent?.type === 'ExportNamespaceSpecifier';
+        const isBinding =
+          (parent?.type === 'VariableDeclarator' && key === 'id') ||
+          (parent?.type === 'CatchClause' && key === 'param') ||
+          (parent?.type === 'ClassDeclaration' && key === 'id') ||
+          (parent?.type === 'ClassExpression' && key === 'id') ||
+          ((parent?.type === 'FunctionDeclaration' || parent?.type === 'FunctionExpression') &&
+            (key === 'id' || key === 'params')) ||
+          (parent?.type === 'ArrowFunctionExpression' && key === 'params');
+        if (
+          !isMemberProperty &&
+          !isKey &&
+          !isTypeName &&
+          !isTsTypeParam &&
+          !isLabel &&
+          !isImportSpecifier &&
+          !isExportSpecifier &&
+          !isBinding &&
+          !isDeclaredInScopes(node.name, scopes)
+        ) {
+          unboundIdentifiers.push(node.name);
+        }
         break;
       }
     }
-  });
+
+    for (const [childKey, value] of Object.entries(node)) {
+      if (SKIP_AST_KEYS.has(childKey)) continue;
+      if (Array.isArray(value)) {
+        for (const child of value) {
+          if (child && typeof child === 'object' && typeof child.type === 'string') {
+            walkNode(child, node, childKey);
+          }
+        }
+      } else if (value && typeof value === 'object' && typeof value.type === 'string') {
+        walkNode(value, node, childKey);
+      }
+    }
+
+    if (pushedScope) scopes.pop();
+  }
+
+  walkNode(ast.program);
   return {
     specifiers,
+    moduleReferences,
     unresolvable,
-    domImports,
     intrinsicElements,
     markupAttributes,
-    identifiers,
-    declared,
+    domMutations,
+    unboundIdentifiers,
   };
 }
 
@@ -308,11 +573,25 @@ function findCycle(graph) {
 export function checkArchitecture({ root, policy }) {
   const violations = [];
   const files = policy.sourceRoots.flatMap((sourceRoot) =>
-    listSourceFiles(root, sourceRoot, policy.extensions, violations),
+    listSourceFiles(root, sourceRoot, policy.extensions, violations, policy.styleRoots ?? []),
   );
   const fileSet = new Set(files);
   const graph = new Map();
   const report = (file, rule, message) => violations.push({ file, rule, message });
+
+  if (policy.htmlEntry) {
+    const htmlPath = join(root, policy.htmlEntry);
+    if (existsSync(htmlPath)) {
+      const html = readFileSync(htmlPath, 'utf8');
+      if (/<style\b/i.test(html) || /\sstyle\s*=/i.test(html)) {
+        report(
+          policy.htmlEntry,
+          'style-ownership',
+          'HTML entry must not embed <style> blocks or inline style attributes; place reset and tokens in packages/ui/styles.css.',
+        );
+      }
+    }
+  }
 
   checkManifests(root, policy, violations);
 
@@ -341,7 +620,8 @@ export function checkArchitecture({ root, policy }) {
       report(file, 'unresolvable-import', `A ${kind} with a computed path cannot be checked.`);
     }
 
-    for (const specifier of facts.specifiers) {
+    for (const ref of facts.moduleReferences) {
+      const { specifier, kind, names, hasWildcardOrDefault } = ref;
       if (specifier.startsWith('.')) {
         const target = resolveRelative(root, file, specifier, policy.extensions);
         if (target === null) {
@@ -398,6 +678,23 @@ export function checkArchitecture({ root, policy }) {
           report(file, 'self-import', `${name} must import its own files by relative path.`);
         } else if (!layer.dependsOn.includes(spec.layer)) {
           report(file, 'layer', `${layerName} may not depend on ${spec.layer} ("${specifier}").`);
+        } else if (specifier === '@vanilla-web-starter/dom' && layer.domSymbols) {
+          if (hasWildcardOrDefault) {
+            report(
+              file,
+              'dom-symbol',
+              `${layerName} may not use "${kind}" on @vanilla-web-starter/dom; named imports must be drawn from ${layer.domSymbols.join(', ')}.`,
+            );
+          }
+          for (const symbol of names) {
+            if (!layer.domSymbols.includes(symbol)) {
+              report(
+                file,
+                'dom-symbol',
+                `${layerName} may not import "${symbol}" from @vanilla-web-starter/dom. Allowed: ${layer.domSymbols.join(', ')}.`,
+              );
+            }
+          }
         }
         continue;
       }
@@ -407,18 +704,6 @@ export function checkArchitecture({ root, policy }) {
           'external-package',
           `${layerName} may not import "${specifier}". Allowed: ${JSON.stringify(layer.packages)}.`,
         );
-      }
-    }
-
-    if (layer.domSymbols) {
-      for (const name of facts.domImports) {
-        if (!layer.domSymbols.includes(name)) {
-          report(
-            file,
-            'dom-symbol',
-            `${layerName} may not import "${name}" from @vanilla-web-starter/dom. Allowed: ${layer.domSymbols.join(', ')}.`,
-          );
-        }
       }
     }
 
@@ -439,11 +724,18 @@ export function checkArchitecture({ root, policy }) {
           );
         }
       }
+      for (const mutation of new Set(facts.domMutations)) {
+        report(
+          file,
+          'markup',
+          `${layerName} may not mutate DOM markup or styles directly ("${mutation}"). Compose ui components instead.`,
+        );
+      }
     }
 
     if (!layer.platform) {
-      for (const name of new Set(facts.identifiers)) {
-        if (policy.platformGlobals.includes(name) && !facts.declared.has(name)) {
+      for (const name of new Set(facts.unboundIdentifiers)) {
+        if (policy.platformGlobals.includes(name)) {
           report(file, 'platform', `${layerName} may not use the platform global "${name}".`);
         }
       }
