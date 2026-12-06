@@ -87,4 +87,8 @@ mount(document.getElementById('root')!, (scope) => {
 });
 ```
 
+## Prior art
+
+Greg Marshall's [`marshallworks/ultimate-web`](https://github.com/marshallworks/ultimate-web) (`ignore.js` / `rounded.js`) and [`marshallworks/7GUIs`](https://github.com/marshallworks/7GUIs) demonstrated that returning real `HTMLElement` nodes directly without a build step or virtual DOM covers standard GUI tasks cleanly. `vanilla-web-starter` builds on that premise for multi-step stateful apps by adding strict TypeScript, explicit LIFO cleanup scopes, keyed in-place updates, and session/request isolation.
+
 See [the architecture contract](docs/architecture.md) for ownership and lifecycle rules.
