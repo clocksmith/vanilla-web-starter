@@ -56,6 +56,18 @@ Chromium via Node's native WebSocket CDP driver (`tool/test_browser.mjs` and `to
 
 ## Consume from another app
 
+An app that keeps its own copy of the DOM runtime takes updates with `tool/vendor_dom.mjs` instead
+of editing the copy. From the app's root, with this starter checked out next to it:
+
+```sh
+node ../vanilla-web-starter/tool/vendor_dom.mjs --write --into src/vendor/dom --script scripts/vendor-dom.mjs
+node scripts/vendor-dom.mjs --check --into src/vendor/dom   # in the app's CI; needs no starter checkout
+```
+
+`--write` copies the committed `packages/dom/src/*.mjs` and `types/dom/*.d.mts` at the starter's
+HEAD, records the commit and each file's SHA-256 in `UPSTREAM.json`, and copies the script itself.
+`--check` fails on any edited, missing or extra file, or an edited script copy.
+
 Link `packages/ui/styles.css` in HTML and import the public `.mjs` entrypoints directly:
 
 ```html
