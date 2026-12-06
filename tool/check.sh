@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Zero-dependency validation gate for vanilla-web-starter.
 #
-#   bash tool/check.sh           full gate (syntax, boundaries, node unit tests, real Chrome tests, smoke self-test, app smoke)
-#   bash tool/check.sh --quick   fast local checks (syntax, boundaries, node unit tests)
+#   bash tool/check.sh           full gate (syntax, boundaries, declaration mirror, node unit tests, real Chrome tests, smoke self-test, app smoke)
+#   bash tool/check.sh --quick   fast local checks (syntax, boundaries, declaration mirror, node unit tests)
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -19,7 +19,8 @@ esac
 quick_steps=(
   'syntax|node tool/check_syntax.mjs'
   'boundaries|node tool/check_boundaries.mjs'
-  'unit tests|node --test packages/core/test/*.test.mjs example/test/taskRepository.test.mjs tool/test/check_boundaries.test.mjs tool/test/smoke_browser_node.test.mjs'
+  'declaration mirror|node tool/check_types.mjs'
+  'unit tests|node --test packages/core/test/*.test.mjs example/test/taskRepository.test.mjs tool/test/check_boundaries.test.mjs tool/test/check_types.test.mjs tool/test/smoke_browser_node.test.mjs'
 )
 full_only_steps=(
   'browser tests|node tool/test_browser.mjs'

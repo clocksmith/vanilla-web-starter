@@ -74,6 +74,13 @@ From state to DOM:
 - State with no DOM lives in a `createStore` from `core` (the domain layer may not import the DOM
   runtime); `scope.bind` reads it the same way it reads a signal.
 - `createHistory` in `core` keeps undo and redo order; a step can be a group of edits.
+- Keep one record per thing, under one key, however many sources report on it. A request the app
+  sent and the same item arriving later in a list from the service are one record: when the list
+  arrives, match by key and update the record you hold. Every row, count, badge and total is then
+  derived from that one collection. A count kept beside the rows, or computed from a different
+  list than the rows, will disagree with them after the next reload.
+- An action on an item must work whoever created it: this page, an earlier visit, or another
+  client. Take what the action needs from the service's record, not from memory of having made it.
 
 ## Validation
 
@@ -82,6 +89,10 @@ From state to DOM:
 - Run `bash tool/check.sh --quick` while iterating (`check_syntax.mjs`, `check_boundaries.mjs`,
   Node `node --test` suites), and `bash tool/check.sh` for the full gate including `tool/test_browser.mjs`,
   `tool/test/smoke_selftest.mjs`, and `tool/smoke_browser.mjs` in real headless Chromium.
+- `types/` is an optional mirror of `.d.mts` declarations for projects that type-check their own
+  code ([types/README.md](types/README.md)). Nothing here imports it and it is the only place a
+  declaration file may live. When a package's exports or signatures change, edit the matching file
+  in the same commit; `tool/check_types.mjs` fails on a missing or left-over export name.
 - `node_modules/`, `package.json`, and external imports are rejected by `tool/check_boundaries.mjs`.
   Move mislayered files rather than editing `tool/architecture.json` to excuse a violation.
 - `tool/smoke_browser.mjs` checks any app (clean load, no horizontal overflow, Tab order) and then

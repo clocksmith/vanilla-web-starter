@@ -7,6 +7,9 @@ no TypeScript compiler, no framework runtime, no JSX, no virtual DOM, and no hoo
 Targets Node **22** (for verification tools) and native browser ES modules. The earlier strict
 TypeScript + Vite baseline stays pinned in git history at commit `08ccd57c`.
 
+Projects that type-check their own code can use the optional declaration files in
+[types/](types/README.md). The starter never reads them.
+
 | Location        | Owns                                                                                                            |
 | --------------- | --------------------------------------------------------------------------------------------------------------- |
 | `packages/core` | Framework-free session lifecycle, revocable session handles, typed failures, safe diagnostics                   |
