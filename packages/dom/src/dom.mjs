@@ -98,7 +98,7 @@ export function setAttr(
     if (element.hasAttribute(name)) element.removeAttribute(name);
     return;
   }
-  const next = value === false ? 'false' : value === true ? 'true' : String(value);
+  const next = String(value);
   if (element.getAttribute(name) !== next) element.setAttribute(name, next);
 }
 
