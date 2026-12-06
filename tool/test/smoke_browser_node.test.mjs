@@ -61,25 +61,24 @@ describe('findBrowser', () => {
     ).toBe(join(custom, 'browsers/chromium-9/chrome-linux/chrome'));
   });
 
-  it('falls back to CHROME_BIN, then installed browsers, then PATH', async () => {
-    const home = folder({ 'bin/chrome': '', 'apps/Chrome': '', 'path/chromium': '' });
-    const installed = [join(home, 'apps/Missing'), join(home, 'apps/Chrome')];
+  it('falls back to explicit CHROME_BIN and never falls back to PATH or installed desktop Chrome', async () => {
+    const home = folder({
+      'bin/chrome': '',
+      'path/google-chrome': '',
+      'path/chromium': '',
+    });
     const pathEnv = { PATH: join(home, 'path') };
     expect(
       await findBrowser({
         ...nowhere,
         env: { ...pathEnv, CHROME_BIN: join(home, 'bin/chrome') },
         home,
-        installed,
       }),
     ).toEqual({ path: join(home, 'bin/chrome'), source: 'CHROME_BIN' });
     expect(
-      await findBrowser({ ...nowhere, env: { ...pathEnv, CHROME_BIN: '/no/such' }, home, installed }),
-    ).toEqual({ path: join(home, 'apps/Chrome'), source: 'installed browser' });
-    expect(await findBrowser({ ...nowhere, env: pathEnv, home })).toEqual({
-      path: join(home, 'path/chromium'),
-      source: 'installed browser on PATH',
-    });
+      await findBrowser({ ...nowhere, env: { ...pathEnv, CHROME_BIN: '/no/such' }, home }),
+    ).toBeNull();
+    expect(await findBrowser({ ...nowhere, env: pathEnv, home })).toBeNull();
   });
 });
 
@@ -102,7 +101,7 @@ describe('browserOrSkip', () => {
       const log = vi.spyOn(console, 'log').mockImplementation(() => {});
       expect(await browserOrSkip('Browser smoke', env, none)).toBeNull();
       expect(log.mock.calls.map(([line]) => line)).toEqual([
-        expect.stringMatching(/^SKIPPED: Browser smoke did not run because no Chromium or Chrome/),
+        expect.stringMatching(/^SKIPPED: Browser smoke did not run because no Chromium was found/),
       ]);
       log.mockRestore();
     }
@@ -110,7 +109,7 @@ describe('browserOrSkip', () => {
 
   it('fails when CHROME_REQUIRED=1 and the skip was not allowed', async () => {
     await expect(browserOrSkip('Browser smoke', { CHROME_REQUIRED: '1' }, none)).rejects.toThrow(
-      /Browser smoke cannot run: no Chromium or Chrome was found/,
+      /Browser smoke cannot run: no Chromium was found/,
     );
     await expect(
       browserOrSkip('Browser smoke', { CHROME_REQUIRED: '1', SMOKE_OPTIONAL: '0' }, none),

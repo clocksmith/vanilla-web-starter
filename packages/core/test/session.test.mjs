@@ -184,4 +184,86 @@ describe('SessionCoordinator', () => {
     await coordinator.dispose();
     expect(order).toEqual(['second', 'first', 'second', 'first']);
   });
+
+  it('completes teardown across all subscribers, cleanups, and onDone callbacks when a subscriber or onDone throws on dispose', async () => {
+    const coordinator = new SessionCoordinator();
+    await coordinator.activate({ accountId: 'A' });
+    let cleaned = 0;
+    coordinator.state.session.registerCleanup(() => {
+      cleaned++;
+    });
+
+    const seen = [];
+    const doneCalls = [];
+    coordinator.watch(
+      (state) => {
+        seen.push(`first:${state.status}`);
+        if (state.status === 'closed') throw new Error('subscriber boom');
+      },
+      () => {
+        doneCalls.push('first');
+        throw new Error('done boom');
+      },
+    );
+    coordinator.watch(
+      (state) => seen.push(`second:${state.status}`),
+      () => doneCalls.push('second'),
+    );
+
+    await expect(coordinator.dispose()).rejects.toThrow('subscriber boom');
+    expect(cleaned).toBe(1);
+    expect(seen).toEqual(['first:ready', 'second:ready', 'first:closed', 'second:closed']);
+    expect(doneCalls).toEqual(['first', 'second']);
+    expect(await coordinator.dispose()).toBeUndefined();
+  });
+
+  it('prefers cleanup failure over subscriber failure on dispose and preserves cleanup retry', async () => {
+    const coordinator = new SessionCoordinator();
+    await coordinator.activate({ accountId: 'A' });
+    let cleanupAttempts = 0;
+    coordinator.state.session.registerCleanup(() => {
+      cleanupAttempts++;
+      if (cleanupAttempts === 1) throw new Error('cleanup boom');
+    });
+
+    const seen = [];
+    let doneCount = 0;
+    coordinator.watch(
+      (state) => {
+        seen.push(state.status);
+        if (state.status === 'closed') throw new Error('subscriber boom');
+      },
+      () => doneCount++,
+    );
+
+    await expect(coordinator.dispose()).rejects.toBeInstanceOf(AppFailure);
+    expect(seen).toEqual(['ready', 'closed']);
+    expect(doneCount).toBe(1);
+    expect(await coordinator.dispose()).toBeUndefined();
+    expect(cleanupAttempts).toBe(2);
+  });
+
+  it('finishes session cleanup when a subscriber throws during transitioning', async () => {
+    const coordinator = create();
+    await coordinator.activate({ accountId: 'A' });
+    let cleaned = 0;
+    coordinator.state.session.registerCleanup(() => {
+      cleaned++;
+    });
+
+    const seen = [];
+    const offFirst = coordinator.subscribe((state) => {
+      seen.push(`first:${state.status}`);
+      if (state.status === 'transitioning') throw new Error('transition listener boom');
+    });
+    coordinator.subscribe((state) => seen.push(`second:${state.status}`));
+
+    await expect(coordinator.signOut()).rejects.toThrow('transition listener boom');
+    expect(cleaned).toBe(1);
+    expect(seen).toEqual(['first:transitioning', 'second:transitioning', 'first:signedOut', 'second:signedOut']);
+
+    offFirst();
+    await coordinator.activate({ accountId: 'B' });
+    expect(coordinator.state.session.key.identity.accountId).toBe('B');
+  });
 });

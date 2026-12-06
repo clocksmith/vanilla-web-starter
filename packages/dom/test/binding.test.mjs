@@ -68,6 +68,75 @@ describe('scope.bind', () => {
     expect(apply).not.toHaveBeenCalled();
   });
 
+  it('does not apply when disposed synchronously during select or subscribe', () => {
+    const fromSelect = createScope();
+    const subscribeSpy = vi.fn(() => () => {});
+    const applyFromSelect = vi.fn();
+    fromSelect.bind(
+      { get: () => 1, subscribe: subscribeSpy },
+      (n) => {
+        fromSelect.dispose();
+        return n;
+      },
+      applyFromSelect,
+    );
+    expect(subscribeSpy).not.toHaveBeenCalled();
+    expect(applyFromSelect).not.toHaveBeenCalled();
+
+    const fromSubscribe = createScope();
+    const unsubDirect = vi.fn();
+    const applyFromSubscribe = vi.fn();
+    fromSubscribe.bind(
+      {
+        get: () => 1,
+        subscribe() {
+          fromSubscribe.dispose();
+          return unsubDirect;
+        },
+      },
+      (n) => n,
+      applyFromSubscribe,
+    );
+    expect(unsubDirect).toHaveBeenCalledTimes(1);
+    expect(applyFromSubscribe).not.toHaveBeenCalled();
+
+    const fromSyncNotify = createScope();
+    const unsubSync = vi.fn();
+    const applyFromSyncNotify = vi.fn();
+    let value = 1;
+    fromSyncNotify.bind(
+      {
+        get: () => value,
+        subscribe(listener) {
+          value = 2;
+          listener();
+          return unsubSync;
+        },
+      },
+      (n) => {
+        if (n === 2) fromSyncNotify.dispose();
+        return n;
+      },
+      applyFromSyncNotify,
+    );
+    expect(unsubSync).toHaveBeenCalledTimes(1);
+    expect(applyFromSyncNotify).not.toHaveBeenCalled();
+
+    const fromUpdateSelect = createScope();
+    const store = createSignal(1);
+    const applyFromUpdateSelect = vi.fn();
+    fromUpdateSelect.bind(
+      store,
+      (n) => {
+        if (n === 2) fromUpdateSelect.dispose();
+        return n;
+      },
+      applyFromUpdateSelect,
+    );
+    store.set(2);
+    expect(applyFromUpdateSelect.mock.calls).toEqual([[1, undefined]]);
+  });
+
   it('skips rebuilt arrays and objects when given shallowEqual', () => {
     const scope = createScope();
     const store = createSignal({ ids: ['a', 'b'], other: 0 });

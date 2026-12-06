@@ -39,7 +39,7 @@
 // Throw from the function to fail the check. Errors the page reports while the function runs are
 // collected and fail the check afterwards, as in step 2.
 //
-// Which browser: Playwright's cache folder, then CHROME_BIN, then an installed Chrome or Chromium.
+// Which browser: Playwright's ms-playwright cache folder, then explicit CHROME_BIN override (never installed desktop Chrome).
 // With no browser the check is skipped with one "SKIPPED:" line and exit code 0, unless
 // CHROME_REQUIRED=1 makes that a failure (CI sets it). SMOKE_OPTIONAL=1 always allows the skip.
 import { spawn } from 'node:child_process';
@@ -125,19 +125,11 @@ export function chromiumInPlaywrightCache(cacheDir) {
 
 /**
  * Returns { path, source } for the browser to use, or null.
- * Order: Playwright cache folder, CHROME_BIN, installed browsers, PATH.
+ * Order: Playwright ms-playwright cache folder, then explicit CHROME_BIN override.
  */
 export async function findBrowser({
   env = process.env,
   home = homedir(),
-  installed = [
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    '/Applications/Chromium.app/Contents/MacOS/Chromium',
-    '/usr/bin/google-chrome',
-    '/usr/bin/google-chrome-stable',
-    '/usr/bin/chromium',
-    '/usr/bin/chromium-browser',
-  ],
 } = {}) {
   const caches = [
     env.PLAYWRIGHT_BROWSERS_PATH && env.PLAYWRIGHT_BROWSERS_PATH !== '0'
@@ -154,16 +146,6 @@ export async function findBrowser({
   if (env.CHROME_BIN && existsSync(env.CHROME_BIN))
     return { path: env.CHROME_BIN, source: 'CHROME_BIN' };
 
-  for (const candidate of installed) {
-    if (existsSync(candidate)) return { path: candidate, source: 'installed browser' };
-  }
-  const dirs = (env.PATH ?? '').split(':').filter(Boolean);
-  for (const bin of ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser']) {
-    for (const dir of dirs) {
-      const full = join(dir, bin);
-      if (existsSync(full)) return { path: full, source: 'installed browser on PATH' };
-    }
-  }
   return null;
 }
 
@@ -740,7 +722,7 @@ export async function browserOrSkip(what, env = process.env, find = findBrowser)
   const browser = await find({ env });
   if (browser) return browser;
   const missing =
-    'no Chromium or Chrome was found. Install Chrome/Chromium or point CHROME_BIN at a browser executable';
+    'no Chromium was found in Playwright cache or CHROME_BIN. Install Playwright Chromium or point CHROME_BIN at a browser executable';
   if (env.SMOKE_OPTIONAL !== '1' && env.CHROME_REQUIRED === '1')
     throw new Error(`${what} cannot run: ${missing}. (CHROME_REQUIRED=1 makes this a failure.)`);
   console.log(`SKIPPED: ${what} did not run because ${missing}.`);

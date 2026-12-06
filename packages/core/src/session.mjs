@@ -166,8 +166,15 @@ export class SessionCoordinator {
     if (this.#disposed) return Promise.reject(new Error('SessionCoordinator is closed'));
     const generation = ++this.#generation;
     if (this.#current) controls.get(this.#current)?.revoke();
-    this.#publish(transitioning);
-    const operation = this.#tail.then(async () => {
+    let publishFailed = false;
+    let publishError;
+    try {
+      this.#publish(transitioning);
+    } catch (error) {
+      publishFailed = true;
+      publishError = error;
+    }
+    const work = this.#tail.then(async () => {
       try {
         if (this.#current) await controls.get(this.#current)?.close();
         this.#current = null;
@@ -189,15 +196,22 @@ export class SessionCoordinator {
         const failure =
           error instanceof AppFailure ? error : new AppFailure('unexpected', { cause: error });
         if (!this.#disposed && generation === this.#generation) {
-          this.#publish(Object.freeze({ status: 'failed', failure }));
           this.diagnostics.record({
             operation: 'sessionTransition',
             outcome: 'failed',
             failure: failure.kind,
           });
+          try {
+            this.#publish(Object.freeze({ status: 'failed', failure }));
+          } catch {
+            // Preserve the transition failure after recording diagnostics.
+          }
         }
         throw failure;
       }
+    });
+    const operation = work.then(() => {
+      if (publishFailed) throw publishError;
     });
     this.#tail = operation.then(
       () => {},
@@ -208,7 +222,20 @@ export class SessionCoordinator {
 
   #publish(state) {
     this.#state = state;
-    for (const listener of [...this.#listeners]) listener(state);
+    let failed = false;
+    let firstError;
+    for (const listener of [...this.#listeners]) {
+      if (!this.#listeners.has(listener)) continue;
+      try {
+        listener(state);
+      } catch (error) {
+        if (!failed) {
+          failed = true;
+          firstError = error;
+        }
+      }
+    }
+    if (failed) throw firstError;
   }
 
   /** Revokes immediately; callers await cleanup before tearing down storage. */
@@ -217,25 +244,56 @@ export class SessionCoordinator {
     this.#disposed = true;
     ++this.#generation;
     if (this.#current) controls.get(this.#current)?.revoke();
-    this.#publish(closed);
-    const disposing = this.#finishDisposal().then(undefined, (error) => {
-      // Allow callers to retry dispose() if a cleanup hook threw.
+    let publishFailed = false;
+    let publishError;
+    const disposing = (async () => {
+      await this.#tail;
+      return this.#finishDisposal(
+        publishFailed ? { failed: true, error: publishError } : { failed: false },
+      );
+    })().then(undefined, (error) => {
+      // Allow callers to retry dispose() if cleanup or teardown threw.
       if (this.#disposing === disposing) this.#disposing = null;
       throw error;
     });
-    return (this.#disposing = disposing);
+    this.#disposing = disposing;
+    try {
+      this.#publish(closed);
+    } catch (error) {
+      publishFailed = true;
+      publishError = error;
+    }
+    return disposing;
   }
 
-  async #finishDisposal() {
-    await this.#tail;
+  async #finishDisposal(publishOutcome) {
+    let cleanupFailed = false;
+    let cleanupError;
+    let doneFailed = false;
+    let doneError;
     try {
       if (this.#current) await controls.get(this.#current)?.close();
       this.#current = null;
+    } catch (error) {
+      cleanupFailed = true;
+      cleanupError = error;
     } finally {
       this.#listeners.clear();
       const done = [...this.#doneCallbacks];
       this.#doneCallbacks.clear();
-      for (const callback of done) callback();
+      for (const callback of done) {
+        try {
+          callback();
+        } catch (error) {
+          if (!doneFailed) {
+            doneFailed = true;
+            doneError = error;
+          }
+        }
+      }
     }
+    if (cleanupFailed) throw cleanupError;
+    if (publishOutcome.failed) throw publishOutcome.error;
+    if (doneFailed) throw doneError;
   }
 }

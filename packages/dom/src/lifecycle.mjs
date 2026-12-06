@@ -97,11 +97,13 @@ export function createScope() {
     ) {
       if (isDisposed) return () => {};
       let current = select(source.get());
+      if (isDisposed) return () => {};
       let applied = false;
       const off = scope.subscribe(
         (listener) => source.subscribe(listener),
         () => {
           const next = select(source.get());
+          if (isDisposed) return;
           if (equals(current, next)) return;
           const previous = current;
           current = next;
@@ -110,6 +112,7 @@ export function createScope() {
           if (applied) apply(next, previous);
         },
       );
+      if (isDisposed) return off;
       applied = true;
       apply(current, undefined);
       return off;
