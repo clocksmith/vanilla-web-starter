@@ -1,33 +1,14 @@
 {
   "sourceRoots": ["packages/core/src", "packages/dom/src", "packages/ui/src", "example/src"],
-  "extensions": [".ts", ".d.ts", ".js", ".mjs"],
-  "workspaces": ["packages/core", "packages/dom", "packages/ui", "example"],
-  "workspacePackages": {
-    "@vanilla-web-starter/core": {
-      "root": "packages/core",
-      "layer": "core",
-      "entries": ["."],
-      "dependencies": [],
-      "peerDependencies": []
-    },
-    "@vanilla-web-starter/dom": {
-      "root": "packages/dom",
-      "layer": "dom",
-      "entries": [".", "./testing"],
-      "dependencies": [],
-      "peerDependencies": []
-    },
-    "@vanilla-web-starter/ui": {
-      "root": "packages/ui",
-      "layer": "ui",
-      "entries": [".", "./styles.css"],
-      "dependencies": [],
-      "peerDependencies": ["@vanilla-web-starter/dom"]
-    }
+  "extensions": [".mjs", ".js"],
+  "publicEntries": {
+    "packages/core": ["packages/core/src/index.mjs"],
+    "packages/dom": ["packages/dom/src/index.mjs", "packages/dom/src/testing.mjs"],
+    "packages/ui": ["packages/ui/src/index.mjs"]
   },
   "layers": {
     "core": {
-      "description": "plain TypeScript shared by every app: sessions, typed failures, diagnostics",
+      "description": "plain JS shared by every app: sessions, typed failures, diagnostics",
       "paths": ["^packages/core/src/"],
       "dependsOn": ["core"],
       "packages": []
@@ -82,10 +63,6 @@
       ],
       "packages": [],
       "domSymbols": [
-        "DomChild",
-        "Emitter",
-        "Readable",
-        "Scope",
         "createEmitter",
         "createSignal",
         "keyedList",
@@ -101,7 +78,7 @@
       "markup": true
     },
     "services": {
-      "description": "external service clients and adapters supplied to the app, plain JS or TS; may use platform globals; may import core and services only",
+      "description": "external service clients and adapters supplied to the app; may use platform globals; may import core and services only",
       "paths": ["^example/src/services/"],
       "dependsOn": ["core", "services"],
       "packages": [],
@@ -109,7 +86,7 @@
     },
     "composition": {
       "description": "wires the app together: root, navigation, session gate, mount",
-      "paths": ["^example/src/app/", "^example/src/main\\.ts$", "^example/src/vite-env\\.d\\.ts$"],
+      "paths": ["^example/src/app/", "^example/src/main\\.mjs$"],
       "dependsOn": [
         "core",
         "dom",
@@ -127,10 +104,6 @@
       "packages": [],
       "platform": true,
       "domSymbols": [
-        "DomChild",
-        "Emitter",
-        "Readable",
-        "Scope",
         "createEmitter",
         "createScope",
         "createSignal",
@@ -174,10 +147,6 @@
     "self",
     "process"
   ],
-  "markupAttributes": ["className", "style", "dangerouslySetInnerHTML"],
-  "forbiddenDomMutations": ["innerHTML", "outerHTML", "className", "cssText", "style"],
-  "forbiddenDomCalls": ["insertAdjacentHTML"],
-  "forbiddenStyleAttrs": ["style", "class"],
   "htmlEntry": "example/index.html",
   "styleRoots": ["packages/ui", "example/src/controls", "example/src/features/*/controls"]
 }

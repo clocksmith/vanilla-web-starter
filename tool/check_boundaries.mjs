@@ -1,21 +1,18 @@
-// Deterministic architecture checks, driven by tool/architecture.json.
+// Zero-dependency architecture and boundary checker driven by tool/architecture.json.
 //
-// It parses every source file and checks each import, re-export, dynamic import, require and
-// import type against the ownership policy. These are syntactic checks. They are not a security
-// sandbox and they cannot prove that business logic sits in the right layer: review still owns
-// meaning, and behaviour tests own observable correctness.
-import { parse } from '@babel/parser';
+// Parses every source file in pure JavaScript (plus Node's V8 parser for syntax verification),
+// checking module imports, package entry encapsulation, layer dependencies, DOM symbol caps,
+// imperative markup mutations, platform global leaks, stylesheet ownership, and dependency cycles.
+import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const posix = (path) => path.split(sep).join('/');
+const posix = (p) => p.split(sep).join('/');
 
-/** Turns a layer path pattern such as "^example/src/features/[^/]+/domain/" into a readable path. */
 const readablePath = (pattern) =>
   pattern.replace(/^\^/, '').replace(/\$$/, '').replaceAll('[^/]+', '*').replaceAll('\\.', '.');
 
-/** A style root is a folder path; "*" stands for exactly one folder name. */
 function styleRootMatcher(styleRoots) {
   const patterns = styleRoots.map((styleRoot) => {
     const body = styleRoot
@@ -27,14 +24,37 @@ function styleRootMatcher(styleRoots) {
   return (file) => patterns.some((pattern) => pattern.test(file));
 }
 
-function listSourceFiles(
-  root,
-  sourceRoot,
-  extensions,
-  violations,
-  styleRoots = [],
-  styleFiles = [],
-) {
+const FORBIDDEN_MANIFESTS = new Set([
+  'package.json',
+  'package-lock.json',
+  'yarn.lock',
+  'pnpm-lock.yaml',
+  'node_modules',
+]);
+
+function checkNoPackageManifests(root, violations) {
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    )) {
+      if (entry.name === '.git') continue;
+      const full = join(dir, entry.name);
+      const rel = posix(relative(root, full));
+      if (FORBIDDEN_MANIFESTS.has(entry.name)) {
+        violations.push({
+          file: rel,
+          rule: 'no-package-json',
+          message: `Manifest or dependency directory "${rel}" is forbidden in a zero-dependency vanilla JS repository.`,
+        });
+        continue;
+      }
+      if (entry.isDirectory() && !entry.isSymbolicLink()) walk(full);
+    }
+  };
+  walk(root);
+}
+
+function listSourceFiles(root, sourceRoot, extensions, violations, styleRoots = [], styleFiles = []) {
   const files = [];
   const ownsStyles = styleRootMatcher(styleRoots);
   const walk = (dir) => {
@@ -81,453 +101,936 @@ function layerOf(file, policy) {
   return matches.length === 1 ? matches[0] : matches.length === 0 ? null : matches;
 }
 
-const SKIP_AST_KEYS = new Set([
-  'loc',
-  'start',
-  'end',
-  'range',
-  'extra',
-  'leadingComments',
-  'trailingComments',
-  'innerComments',
+// ---------------------------------------------------------------------------------------------
+// Pure-JS Tokenizer
+
+const REGEX_PREV_KEYWORDS = new Set([
+  'return',
+  'throw',
+  'case',
+  'in',
+  'of',
+  'instanceof',
+  'typeof',
+  'void',
+  'delete',
+  'await',
+  'yield',
+  'export',
+  'default',
+  'else',
+  'do',
+  'new',
 ]);
 
-const literal = (node) =>
-  node?.type === 'StringLiteral'
-    ? node.value
-    : node?.type === 'TemplateLiteral' && node.expressions.length === 0
-      ? node.quasis[0].value.cooked
-      : null;
-
-function memberName(node) {
-  if (!node || (node.type !== 'MemberExpression' && node.type !== 'OptionalMemberExpression'))
-    return null;
-  if (!node.computed && node.property?.type === 'Identifier') return node.property.name;
-  if (node.computed) return literal(node.property);
-  return null;
-}
-
-function qualifierRootName(node) {
-  let cur = node;
-  while (cur?.type === 'TSQualifiedName') cur = cur.left;
-  return cur?.type === 'Identifier' ? cur.name : null;
-}
-
-function bindPatternNames(pattern, out) {
-  if (!pattern || typeof pattern !== 'object') return;
-  switch (pattern.type) {
-    case 'Identifier':
-      out.add(pattern.name);
-      return;
-    case 'RestElement':
-      bindPatternNames(pattern.argument, out);
-      return;
-    case 'AssignmentPattern':
-      bindPatternNames(pattern.left, out);
-      return;
-    case 'ArrayPattern':
-      for (const item of pattern.elements ?? []) bindPatternNames(item, out);
-      return;
-    case 'ObjectPattern':
-      for (const prop of pattern.properties ?? []) {
-        if (prop.type === 'RestElement') bindPatternNames(prop.argument, out);
-        else if (prop.type === 'ObjectProperty') bindPatternNames(prop.value, out);
-      }
-      return;
-    case 'TSParameterProperty':
-      bindPatternNames(pattern.parameter, out);
-      return;
-  }
-}
-
-const FUNCTION_NODE_TYPES = new Set([
-  'FunctionDeclaration',
-  'FunctionExpression',
-  'ArrowFunctionExpression',
-  'ClassMethod',
-  'ObjectMethod',
-  'ObjectProperty', // handled only if not function
+const REGEX_PREV_PUNCTS = new Set([
+  '(',
+  '[',
+  '{',
+  ',',
+  ';',
+  ':',
+  '=',
+  '+=',
+  '-=',
+  '*=',
+  '/=',
+  '%=',
+  '**=',
+  '??=',
+  '||=',
+  '&&=',
+  '&=',
+  '|=',
+  '^=',
+  '<<=',
+  '>>=',
+  '>>>=',
+  '?',
+  '!',
+  '~',
+  '+',
+  '-',
+  '*',
+  '/',
+  '%',
+  '**',
+  '<',
+  '>',
+  '<=',
+  '>=',
+  '==',
+  '!=',
+  '===',
+  '!==',
+  '&',
+  '|',
+  '^',
+  '&&',
+  '||',
+  '??',
+  '=>',
+  '...',
 ]);
 
-function hoistFunctionDeclsAndVars(node, out) {
-  if (!node || typeof node !== 'object') return;
-  if (
-    node.type === 'FunctionDeclaration' ||
-    node.type === 'FunctionExpression' ||
-    node.type === 'ArrowFunctionExpression' ||
-    node.type === 'ClassMethod' ||
-    node.type === 'ObjectMethod'
-  ) {
-    if (node.type === 'FunctionDeclaration' && node.id) out.add(node.id.name);
-    return;
-  }
-  if (node.type === 'VariableDeclaration' && node.kind === 'var') {
-    for (const decl of node.declarations) bindPatternNames(decl.id, out);
-    return;
-  }
-  for (const [k, v] of Object.entries(node)) {
-    if (SKIP_AST_KEYS.has(k)) continue;
-    if (Array.isArray(v)) for (const c of v) hoistFunctionDeclsAndVars(c, out);
-    else if (v && typeof v === 'object' && typeof v.type === 'string')
-      hoistFunctionDeclsAndVars(v, out);
-  }
-}
-
-function collectBlockDeclarations(statements, out) {
-  for (const stmt of statements ?? []) {
-    if (!stmt || typeof stmt !== 'object') continue;
-    if (stmt.type === 'VariableDeclaration' && stmt.kind !== 'var') {
-      for (const decl of stmt.declarations) bindPatternNames(decl.id, out);
-    } else if (stmt.type === 'ClassDeclaration' && stmt.id) {
-      out.add(stmt.id.name);
-    } else if (stmt.type === 'FunctionDeclaration' && stmt.id) {
-      out.add(stmt.id.name);
-    } else if (stmt.type === 'ImportDeclaration') {
-      for (const spec of stmt.specifiers) out.add(spec.local.name);
-    } else if (stmt.type === 'TSImportEqualsDeclaration' && stmt.id) {
-      out.add(stmt.id.name);
-    } else if (
-      (stmt.type === 'ExportNamedDeclaration' || stmt.type === 'ExportDefaultDeclaration') &&
-      stmt.declaration
-    ) {
-      collectBlockDeclarations([stmt.declaration], out);
-    } else if (stmt.type === 'SwitchCase') {
-      collectBlockDeclarations(stmt.consequent, out);
-    }
-  }
-}
-
-function isDeclaredInScopes(name, scopes) {
-  for (let i = scopes.length - 1; i >= 0; i -= 1) {
-    if (scopes[i].has(name)) return true;
-  }
+function canStartRegex(prev) {
+  if (!prev) return true;
+  if (prev.type === 'punct') return REGEX_PREV_PUNCTS.has(prev.value);
+  if (prev.type === 'id') return REGEX_PREV_KEYWORDS.has(prev.value);
+  if (prev.type === 'tpl_head' || prev.type === 'tpl_mid') return true;
   return false;
 }
 
-/**
- * Parses TypeScript, declaration files (.d.ts) and plain JavaScript (.js, .mjs).
- * JSX is tried only as a second attempt, because the JSX grammar rejects valid TypeScript such as
- * the generic arrow function `<T>(value: T) => value`.
- */
-function parseSource(code, file) {
-  const language = /\.d\.[cm]?ts$/.test(file)
-    ? [['typescript', { dts: true }]]
-    : /\.[cm]?js$/.test(file)
-      ? []
-      : ['typescript'];
-  const attempt = (plugins) =>
-    parse(code, { sourceType: 'module', sourceFilename: file, plugins, errorRecovery: false });
-  try {
-    return attempt(language);
-  } catch (error) {
-    try {
-      return attempt([...language, 'jsx']);
-    } catch {
-      throw error;
+const THREE_CHAR_OP = new Set(['===', '!==', '>>>', '**=', '<<=', '>>=', '&&=', '||=', '??=', '...']);
+const TWO_CHAR_OP = new Set([
+  '=>',
+  '?.',
+  '??',
+  '&&',
+  '||',
+  '==',
+  '!=',
+  '<=',
+  '>=',
+  '++',
+  '--',
+  '**',
+  '<<',
+  '>>',
+  '+=',
+  '-=',
+  '*=',
+  '/=',
+  '%=',
+  '&=',
+  '|=',
+  '^=',
+]);
+
+function tokenizeJs(code) {
+  const tokens = [];
+  const tplStack = [];
+  const n = code.length;
+  let i = 0;
+
+  const prevToken = () => (tokens.length > 0 ? tokens[tokens.length - 1] : null);
+
+  const readTemplateChunk = (isHead) => {
+    let raw = '';
+    while (i < n) {
+      const ch = code[i];
+      if (ch === '\\') {
+        raw += code.slice(i, i + 2);
+        i += 2;
+        continue;
+      }
+      if (ch === '`') {
+        i += 1;
+        tokens.push({
+          type: isHead ? 'tpl_full' : 'tpl_tail',
+          value: raw,
+          literal: isHead ? raw : undefined,
+        });
+        return;
+      }
+      if (ch === '$' && code[i + 1] === '{') {
+        i += 2;
+        tokens.push({ type: isHead ? 'tpl_head' : 'tpl_mid', value: raw });
+        tplStack.push(0);
+        return;
+      }
+      raw += ch;
+      i += 1;
     }
+    throw new Error('Unterminated template literal');
+  };
+
+  while (i < n) {
+    const ch = code[i];
+    if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') {
+      i += 1;
+      continue;
+    }
+    // Line comment
+    if (ch === '/' && code[i + 1] === '/') {
+      i += 2;
+      while (i < n && code[i] !== '\n') i += 1;
+      continue;
+    }
+    // Block comment
+    if (ch === '/' && code[i + 1] === '*') {
+      i += 2;
+      const close = code.indexOf('*/', i);
+      if (close === -1) throw new Error('Unterminated block comment');
+      i = close + 2;
+      continue;
+    }
+    // Template resume on `}` matching active interpolation brace depth 0
+    if (ch === '}' && tplStack.length > 0 && tplStack[tplStack.length - 1] === 0) {
+      tplStack.pop();
+      i += 1;
+      readTemplateChunk(false);
+      continue;
+    }
+    // Track braces inside template interpolation
+    if (ch === '{' && tplStack.length > 0) {
+      tplStack[tplStack.length - 1] += 1;
+      tokens.push({ type: 'punct', value: '{' });
+      i += 1;
+      continue;
+    }
+    if (ch === '}' && tplStack.length > 0) {
+      tplStack[tplStack.length - 1] -= 1;
+      tokens.push({ type: 'punct', value: '}' });
+      i += 1;
+      continue;
+    }
+    // String literal
+    if (ch === "'" || ch === '"') {
+      const quote = ch;
+      i += 1;
+      let val = '';
+      let closed = false;
+      while (i < n) {
+        const c = code[i];
+        if (c === '\\') {
+          const next = code[i + 1];
+          if (next === 'n') val += '\n';
+          else if (next === 'r') val += '\r';
+          else if (next === 't') val += '\t';
+          else val += next ?? '';
+          i += 2;
+          continue;
+        }
+        if (c === quote) {
+          i += 1;
+          closed = true;
+          break;
+        }
+        val += c;
+        i += 1;
+      }
+      if (!closed) throw new Error('Unterminated string literal');
+      tokens.push({ type: 'str', value: val });
+      continue;
+    }
+    // Template literal start
+    if (ch === '`') {
+      i += 1;
+      readTemplateChunk(true);
+      continue;
+    }
+    // Regex literal
+    if (ch === '/' && canStartRegex(prevToken())) {
+      i += 1;
+      let inClass = false;
+      let body = '';
+      let closed = false;
+      while (i < n) {
+        const c = code[i];
+        if (c === '\\') {
+          body += code.slice(i, i + 2);
+          i += 2;
+          continue;
+        }
+        if (c === '[') inClass = true;
+        else if (c === ']') inClass = false;
+        else if (c === '/' && !inClass) {
+          i += 1;
+          closed = true;
+          break;
+        } else if (c === '\n') {
+          break;
+        }
+        body += c;
+        i += 1;
+      }
+      if (!closed) throw new Error('Unterminated regular expression');
+      while (i < n && /[a-zA-Z]/.test(code[i])) i += 1;
+      tokens.push({ type: 'regex', value: body });
+      continue;
+    }
+    // Numbers
+    if (/[0-9]/.test(ch) || (ch === '.' && /[0-9]/.test(code[i + 1] ?? ''))) {
+      const start = i;
+      while (i < n && /[0-9a-zA-Z_.]/.test(code[i])) {
+        if ((code[i] === 'e' || code[i] === 'E') && (code[i + 1] === '+' || code[i + 1] === '-')) {
+          i += 2;
+        } else {
+          i += 1;
+        }
+      }
+      tokens.push({ type: 'num', value: code.slice(start, i) });
+      continue;
+    }
+    // Identifiers / keywords
+    if (/[a-zA-Z_$]/.test(ch)) {
+      const start = i;
+      while (i < n && /[a-zA-Z0-9_$]/.test(code[i])) i += 1;
+      tokens.push({ type: 'id', value: code.slice(start, i) });
+      continue;
+    }
+    // Multi-char operators
+    const four = code.slice(i, i + 4);
+    if (four === '>>>=') {
+      tokens.push({ type: 'punct', value: four });
+      i += 4;
+      continue;
+    }
+    const three = code.slice(i, i + 3);
+    if (THREE_CHAR_OP.has(three)) {
+      tokens.push({ type: 'punct', value: three });
+      i += 3;
+      continue;
+    }
+    const two = code.slice(i, i + 2);
+    if (TWO_CHAR_OP.has(two)) {
+      tokens.push({ type: 'punct', value: two });
+      i += 2;
+      continue;
+    }
+    tokens.push({ type: 'punct', value: ch });
+    i += 1;
   }
+  return tokens;
 }
 
-/** Everything the policy cares about in one file. */
-export function inspectSource(code, file) {
-  const ast = parseSource(code, file);
+const isStringLiteralToken = (tok) => tok?.type === 'str' || tok?.type === 'tpl_full';
+const literalTokenValue = (tok) => (isStringLiteralToken(tok) ? tok.value : null);
+
+function isBlockKeywordId(tok) {
+  return (
+    tok?.type === 'id' &&
+    ['if', 'else', 'for', 'while', 'do', 'try', 'catch', 'finally', 'switch', 'with'].includes(
+      tok.value,
+    )
+  );
+}
+
+/** Collects binding names and token indices from a pattern starting at `idx`, stopping before `stopValues`. */
+function readBindingPattern(tokens, idx, stopValues) {
+  const names = [];
+  const indices = [];
+  let i = idx;
+  let depth = 0;
+  let defaultDepth = 0;
+
+  while (i < tokens.length) {
+    const t = tokens[i];
+    if (depth === 0 && defaultDepth === 0 && stopValues.includes(t.value)) break;
+
+    if (t.type === 'punct') {
+      if (t.value === '=' && defaultDepth === 0) {
+        defaultDepth = 1;
+        i += 1;
+        continue;
+      }
+      if (defaultDepth > 0) {
+        if (t.value === '(' || t.value === '[' || t.value === '{') defaultDepth += 1;
+        else if (t.value === ')' || t.value === ']' || t.value === '}') {
+          defaultDepth -= 1;
+          if (defaultDepth === 0 && depth === 0 && stopValues.includes(t.value)) break;
+        } else if (t.value === ',' && defaultDepth === 1) {
+          defaultDepth = 0;
+          if (depth === 0 && stopValues.includes(',')) break;
+        }
+        i += 1;
+        continue;
+      }
+      if (t.value === '{' || t.value === '[') {
+        depth += 1;
+      } else if (t.value === '}' || t.value === ']') {
+        depth -= 1;
+        if (depth < 0) break;
+      } else if (t.value === ':') {
+        // Property key in `{ prop: localName }`: drop the preceding prop name if it was just added
+        if (names.length > 0 && tokens[i - 1]?.type === 'id') {
+          names.pop();
+          indices.pop();
+        }
+      }
+    } else if (t.type === 'id' && defaultDepth === 0 && t.value !== 'rest') {
+      // Only record identifier if it isn't immediately followed by `:` (renamed key)
+      if (tokens[i + 1]?.value !== ':') {
+        names.push(t.value);
+        indices.push(i);
+      }
+    }
+    i += 1;
+  }
+  return { names, indices, nextIdx: i };
+}
+
+const ASSIGN_OPS = new Set([
+  '=',
+  '+=',
+  '-=',
+  '*=',
+  '/=',
+  '%=',
+  '**=',
+  '??=',
+  '||=',
+  '&&=',
+  '&=',
+  '|=',
+  '^=',
+]);
+const FORBIDDEN_MUTATION_PROPS = new Set(['innerHTML', 'outerHTML', 'className', 'cssText', 'style']);
+
+function analyzeModule(tokens) {
   const specifiers = [];
   const moduleReferences = [];
   const unresolvable = [];
-  const intrinsicElements = [];
-  const markupAttributes = [];
   const domMutations = [];
   const unboundIdentifiers = [];
-  const scopes = [];
+
+  const bindingIndices = new Set();
+  const topScope = new Set();
 
   const recordModule = (specifier, kind, names = [], hasWildcardOrDefault = false) => {
     specifiers.push(specifier);
     moduleReferences.push({ specifier, kind, names, hasWildcardOrDefault });
   };
 
-  function walkNode(node, parent = null, key = null) {
-    if (!node || typeof node.type !== 'string') return;
+  // Pass 1: parse static imports/exports and record import binding indices & top-level declarations
+  let braceDepth = 0;
+  for (let i = 0; i < tokens.length; i += 1) {
+    const t = tokens[i];
+    if (t.type === 'punct') {
+      if (t.value === '{') braceDepth += 1;
+      else if (t.value === '}') braceDepth -= 1;
+      continue;
+    }
 
-    let pushedScope = false;
-    const pushScope = (names) => {
-      scopes.push(names);
-      pushedScope = true;
-    };
+    if (braceDepth === 0 && t.type === 'id' && t.value === 'import') {
+      // Check dynamic import(`import(...)`) vs static import
+      if (tokens[i + 1]?.value === '(') continue;
+      if (tokens[i + 1]?.value === '.' && tokens[i + 2]?.value === 'meta') continue;
 
-    switch (node.type) {
-      case 'Program': {
-        const names = new Set();
-        collectBlockDeclarations(node.body, names);
-        for (const stmt of node.body) hoistFunctionDeclsAndVars(stmt, names);
-        pushScope(names);
-        break;
+      if (isStringLiteralToken(tokens[i + 1])) {
+        recordModule(tokens[i + 1].value, 'import', [], true);
+        i += 1;
+        continue;
       }
-      case 'FunctionDeclaration':
-      case 'FunctionExpression':
-      case 'ArrowFunctionExpression':
-      case 'ClassMethod':
-      case 'ObjectMethod': {
-        const names = new Set();
-        if (
-          (node.type === 'FunctionDeclaration' || node.type === 'FunctionExpression') &&
-          node.id
-        ) {
-          names.add(node.id.name);
+
+      const names = [];
+      let hasWildcardOrDefault = false;
+      let j = i + 1;
+      while (j < tokens.length && tokens[j].value !== 'from' && tokens[j].value !== ';') {
+        const cur = tokens[j];
+        if (cur.value === '*') {
+          hasWildcardOrDefault = true;
+          if (tokens[j + 1]?.value === 'as' && tokens[j + 2]?.type === 'id') {
+            topScope.add(tokens[j + 2].value);
+            bindingIndices.add(j + 2);
+            j += 2;
+          }
+        } else if (cur.value === '{') {
+          j += 1;
+          while (j < tokens.length && tokens[j].value !== '}') {
+            if (tokens[j].type === 'id') {
+              const importedName = tokens[j].value;
+              names.push(importedName);
+              if (tokens[j + 1]?.value === 'as' && tokens[j + 2]?.type === 'id') {
+                topScope.add(tokens[j + 2].value);
+                bindingIndices.add(j + 2);
+                j += 2;
+              } else {
+                topScope.add(importedName);
+                bindingIndices.add(j);
+              }
+            }
+            j += 1;
+          }
+        } else if (cur.type === 'id' && cur.value !== 'as' && cur.value !== 'type') {
+          hasWildcardOrDefault = true;
+          topScope.add(cur.value);
+          bindingIndices.add(j);
         }
-        for (const p of node.params ?? []) bindPatternNames(p, names);
-        if (node.body?.type === 'BlockStatement') {
-          collectBlockDeclarations(node.body.body, names);
-          hoistFunctionDeclsAndVars(node.body, names);
+        j += 1;
+      }
+      if (tokens[j]?.value === 'from' && isStringLiteralToken(tokens[j + 1])) {
+        recordModule(tokens[j + 1].value, 'import', names, hasWildcardOrDefault);
+        i = j + 1;
+      }
+      continue;
+    }
+
+    if (braceDepth === 0 && t.type === 'id' && t.value === 'export') {
+      const next = tokens[i + 1];
+      if (!next) continue;
+      if (next.value === '*') {
+        if (tokens[i + 2]?.value === 'as' && tokens[i + 4]?.value === 'from' && isStringLiteralToken(tokens[i + 5])) {
+          recordModule(tokens[i + 5].value, 'export-named', [], true);
+          i += 5;
+        } else if (tokens[i + 2]?.value === 'from' && isStringLiteralToken(tokens[i + 3])) {
+          recordModule(tokens[i + 3].value, 'export-all', [], true);
+          i += 3;
         }
-        pushScope(names);
-        break;
+        continue;
       }
-      case 'BlockStatement': {
-        const isFnBody =
-          parent &&
-          [
-            'FunctionDeclaration',
-            'FunctionExpression',
-            'ArrowFunctionExpression',
-            'ClassMethod',
-            'ObjectMethod',
-          ].includes(parent.type) &&
-          key === 'body';
-        if (!isFnBody) {
-          const names = new Set();
-          collectBlockDeclarations(node.body, names);
-          pushScope(names);
-        }
-        break;
-      }
-      case 'ForStatement':
-      case 'ForInStatement':
-      case 'ForOfStatement': {
-        const declNode = node.type === 'ForStatement' ? node.init : node.left;
-        if (declNode?.type === 'VariableDeclaration' && declNode.kind !== 'var') {
-          const names = new Set();
-          for (const d of declNode.declarations) bindPatternNames(d.id, names);
-          pushScope(names);
-        }
-        break;
-      }
-      case 'CatchClause': {
-        if (node.param) {
-          const names = new Set();
-          bindPatternNames(node.param, names);
-          pushScope(names);
-        }
-        break;
-      }
-      case 'SwitchStatement': {
-        const names = new Set();
-        collectBlockDeclarations(node.cases, names);
-        pushScope(names);
-        break;
-      }
-      case 'ClassExpression': {
-        if (node.id) pushScope(new Set([node.id.name]));
-        break;
-      }
-      case 'ImportDeclaration': {
+      if (next.value === '{') {
+        let j = i + 2;
         const names = [];
-        let hasWildcardOrDefault = node.specifiers.length === 0;
-        for (const specifier of node.specifiers) {
-          if (specifier.type === 'ImportSpecifier') {
-            names.push(specifier.imported.name ?? specifier.imported.value);
-          } else {
-            hasWildcardOrDefault = true;
+        while (j < tokens.length && tokens[j].value !== '}') {
+          if (tokens[j].type === 'id') {
+            names.push(tokens[j].value);
+            if (tokens[j + 1]?.value === 'as') j += 2;
           }
+          j += 1;
         }
-        recordModule(node.source.value, 'import', names, hasWildcardOrDefault);
-        break;
-      }
-      case 'ExportNamedDeclaration':
-        if (node.source) {
-          const names = [];
-          let hasWildcardOrDefault = false;
-          for (const spec of node.specifiers ?? []) {
-            if (spec.type === 'ExportNamespaceSpecifier') hasWildcardOrDefault = true;
-            else if (spec.local) names.push(spec.local.name ?? spec.local.value);
-          }
-          recordModule(node.source.value, 'export-named', names, hasWildcardOrDefault);
+        if (tokens[j]?.value === '}' && tokens[j + 1]?.value === 'from' && isStringLiteralToken(tokens[j + 2])) {
+          recordModule(tokens[j + 2].value, 'export-named', names, false);
+          i = j + 2;
         }
-        break;
-      case 'ExportAllDeclaration':
-        if (node.source) recordModule(node.source.value, 'export-all', [], true);
-        break;
-      case 'TSImportType': {
-        const value =
-          literal(node.source) ?? literal(node.argument) ?? literal(node.argument?.literal);
-        if (value === null) unresolvable.push('import type');
-        else {
-          const rootName = qualifierRootName(node.qualifier);
-          recordModule(value, 'import-type', rootName ? [rootName] : [], !rootName);
-        }
-        break;
-      }
-      case 'TSImportEqualsDeclaration':
-        if (node.moduleReference?.type === 'TSExternalModuleReference') {
-          recordModule(node.moduleReference.expression.value, 'require', [], true);
-        }
-        break;
-      case 'ImportExpression': {
-        const value = literal(node.source);
-        if (value === null) unresolvable.push('dynamic import');
-        else recordModule(value, 'dynamic-import', [], true);
-        break;
-      }
-      case 'CallExpression': {
-        const isImport = node.callee.type === 'Import';
-        const isRequire = node.callee.type === 'Identifier' && node.callee.name === 'require';
-        if (isImport || isRequire) {
-          const value = literal(node.arguments[0]);
-          if (value === null) unresolvable.push(isImport ? 'dynamic import' : 'require');
-          else recordModule(value, isImport ? 'dynamic-import' : 'require', [], true);
-        }
-        const calleeName = memberName(node.callee);
-        if (calleeName === 'insertAdjacentHTML') {
-          domMutations.push('insertAdjacentHTML()');
-        } else if (calleeName === 'setAttribute' || calleeName === 'removeAttribute') {
-          const attr = literal(node.arguments[0])?.toLowerCase();
-          if (attr === 'style' || attr === 'class') domMutations.push(`${calleeName}('${attr}')`);
-        } else if (
-          node.callee?.type === 'MemberExpression' ||
-          node.callee?.type === 'OptionalMemberExpression'
-        ) {
-          const objProp = memberName(node.callee.object);
-          if (objProp === 'classList') domMutations.push(`classList.${calleeName ?? 'call'}()`);
-          else if (
-            objProp === 'style' &&
-            (calleeName === 'setProperty' || calleeName === 'removeProperty')
-          ) {
-            domMutations.push(`style.${calleeName}()`);
-          }
-        }
-        break;
-      }
-      case 'AssignmentExpression': {
-        const target = node.left;
-        const prop = memberName(target);
-        if (prop && ['innerHTML', 'outerHTML', 'className', 'cssText', 'style'].includes(prop)) {
-          domMutations.push(prop);
-        } else if (
-          (target?.type === 'MemberExpression' || target?.type === 'OptionalMemberExpression') &&
-          memberName(target.object) === 'style'
-        ) {
-          domMutations.push(`style.${prop ?? '*'}`);
-        }
-        break;
-      }
-      case 'JSXOpeningElement':
-        if (node.name.type === 'JSXIdentifier' && /^[a-z]/.test(node.name.name)) {
-          intrinsicElements.push(node.name.name);
-        }
-        break;
-      case 'JSXAttribute':
-        if (node.name.type === 'JSXIdentifier') markupAttributes.push(node.name.name);
-        break;
-      case 'Identifier': {
-        const isMemberProperty =
-          (parent?.type === 'MemberExpression' || parent?.type === 'OptionalMemberExpression') &&
-          key === 'property' &&
-          !parent.computed;
-        const isKey =
-          key === 'key' &&
-          !parent?.computed &&
-          [
-            'ObjectProperty',
-            'ObjectMethod',
-            'ClassProperty',
-            'ClassPrivateProperty',
-            'ClassAccessorProperty',
-            'ClassMethod',
-            'TSPropertySignature',
-            'TSMethodSignature',
-            'TSEnumMember',
-          ].includes(parent?.type);
-        const isTypeName = [
-          'TSQualifiedName',
-          'TSTypeReference',
-          'TSExpressionWithTypeArguments',
-          'TSTypeParameter',
-          'TSTypeAliasDeclaration',
-          'TSInterfaceDeclaration',
-          'TSEnumDeclaration',
-          'TSModuleDeclaration',
-          'TSImportEqualsDeclaration',
-        ].includes(parent?.type);
-        const isTsTypeParam =
-          parent?.type === 'TSFunctionType' ||
-          parent?.type === 'TSConstructorType' ||
-          parent?.type === 'TSIndexSignature';
-        const isLabel = ['LabeledStatement', 'BreakStatement', 'ContinueStatement'].includes(
-          parent?.type,
-        );
-        const isImportSpecifier = parent?.type?.startsWith('Import');
-        const isExportSpecifier =
-          parent?.type === 'ExportSpecifier' || parent?.type === 'ExportNamespaceSpecifier';
-        const isBinding =
-          (parent?.type === 'VariableDeclarator' && key === 'id') ||
-          (parent?.type === 'CatchClause' && key === 'param') ||
-          (parent?.type === 'ClassDeclaration' && key === 'id') ||
-          (parent?.type === 'ClassExpression' && key === 'id') ||
-          ((parent?.type === 'FunctionDeclaration' || parent?.type === 'FunctionExpression') &&
-            (key === 'id' || key === 'params')) ||
-          (parent?.type === 'ArrowFunctionExpression' && key === 'params');
-        if (
-          !isMemberProperty &&
-          !isKey &&
-          !isTypeName &&
-          !isTsTypeParam &&
-          !isLabel &&
-          !isImportSpecifier &&
-          !isExportSpecifier &&
-          !isBinding &&
-          !isDeclaredInScopes(node.name, scopes)
-        ) {
-          unboundIdentifiers.push(node.name);
-        }
-        break;
       }
     }
-
-    for (const [childKey, value] of Object.entries(node)) {
-      if (SKIP_AST_KEYS.has(childKey)) continue;
-      if (Array.isArray(value)) {
-        for (const child of value) {
-          if (child && typeof child === 'object' && typeof child.type === 'string') {
-            walkNode(child, node, childKey);
-          }
-        }
-      } else if (value && typeof value === 'object' && typeof value.type === 'string') {
-        walkNode(value, node, childKey);
-      }
-    }
-
-    if (pushedScope) scopes.pop();
   }
 
-  walkNode(ast.program);
+  // Pass 2: dynamic import(), require(), DOM mutations, and block-scoped bindings
+  for (let i = 0; i < tokens.length; i += 1) {
+    const t = tokens[i];
+    const prev = tokens[i - 1];
+    const isPropertyAccess = prev?.value === '.' || prev?.value === '?.';
+
+    // dynamic import(...)
+    if (!isPropertyAccess && t.type === 'id' && t.value === 'import' && tokens[i + 1]?.value === '(') {
+      const arg = tokens[i + 2];
+      if (isStringLiteralToken(arg) && tokens[i + 3]?.value === ')') {
+        recordModule(arg.value, 'dynamic-import', [], true);
+      } else {
+        unresolvable.push('dynamic import');
+      }
+    }
+
+    // require(...)
+    if (
+      !isPropertyAccess &&
+      t.type === 'id' &&
+      t.value === 'require' &&
+      tokens[i + 1]?.value === '(' &&
+      prev?.value !== 'function'
+    ) {
+      const arg = tokens[i + 2];
+      if (isStringLiteralToken(arg) && tokens[i + 3]?.value === ')') {
+        recordModule(arg.value, 'require', [], true);
+      } else {
+        unresolvable.push('require');
+      }
+    }
+
+    // DOM mutations: member assignment or forbidden method calls
+    if (t.type === 'punct' && (t.value === '.' || t.value === '?.') && tokens[i + 1]?.type === 'id') {
+      const prop = tokens[i + 1].value;
+      const afterProp = tokens[i + 2];
+      if (prop === 'insertAdjacentHTML' && afterProp?.value === '(') {
+        domMutations.push('insertAdjacentHTML()');
+      } else if (
+        (prop === 'setAttribute' || prop === 'removeAttribute') &&
+        afterProp?.value === '('
+      ) {
+        const attr = literalTokenValue(tokens[i + 3])?.toLowerCase();
+        if (attr === 'style' || attr === 'class') domMutations.push(`${prop}('${attr}')`);
+      } else if (prop === 'classList' && afterProp?.value === '.' && tokens[i + 3]?.type === 'id') {
+        const method = tokens[i + 3].value;
+        if (tokens[i + 4]?.value === '(') domMutations.push(`classList.${method}()`);
+      } else if (prop === 'style') {
+        if (afterProp && ASSIGN_OPS.has(afterProp.value)) {
+          domMutations.push('style');
+        } else if (afterProp?.value === '.' && tokens[i + 3]?.type === 'id') {
+          const styleProp = tokens[i + 3].value;
+          const afterStyleProp = tokens[i + 4];
+          if (
+            (styleProp === 'setProperty' || styleProp === 'removeProperty') &&
+            afterStyleProp?.value === '('
+          ) {
+            domMutations.push(`style.${styleProp}()`);
+          } else if (afterStyleProp && ASSIGN_OPS.has(afterStyleProp.value)) {
+            domMutations.push(`style.${styleProp}`);
+          }
+        }
+      } else if (FORBIDDEN_MUTATION_PROPS.has(prop) && afterProp && ASSIGN_OPS.has(afterProp.value)) {
+        domMutations.push(prop);
+      }
+    }
+  }
+
+  // Pass 3: Lexical scope construction + unbound identifier check
+  // Pre-collect declarations bound inside each `{ ... }` block (startIdx -> { blockNames, varNames })
+  const blockDecls = new Map(); // token index of `{` (or -1 for top level) -> Set of names
+  const blockStack = [{ openIdx: -1, names: topScope }];
+  blockDecls.set(-1, topScope);
+
+  // Pair parentheses cleanly to detect arrow functions `(a, b) =>`
+  const matchingParen = new Map();
+  const parenStack = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    if (tokens[i].value === '(') parenStack.push(i);
+    else if (tokens[i].value === ')' && parenStack.length > 0) {
+      const open = parenStack.pop();
+      matchingParen.set(open, i);
+      matchingParen.set(i, open);
+    }
+  }
+
+  function currentBlock() {
+    return blockStack[blockStack.length - 1];
+  }
+
+  function addDeclsToBlock(block, names) {
+    for (const n of names) block.names.add(n);
+  }
+
+  // Scan once collecting declarations per block and marking binding tokens
+  const scopeFrames = [{ kind: 'module', openIdx: -1, endTokenIdx: tokens.length, names: topScope }];
+  const pushExprScopeIdx = new Map(); // arrow `=>` token index -> scope names for expression arrows
+
+  // Pre-scan `{`..`}` matching
+  const matchingBrace = new Map();
+  const braceArr = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    if (tokens[i].value === '{' || tokens[i].type === 'tpl_head' || tokens[i].type === 'tpl_mid') {
+      braceArr.push(i);
+    } else if (
+      (tokens[i].value === '}' || tokens[i].type === 'tpl_tail') &&
+      braceArr.length > 0
+    ) {
+      const open = braceArr.pop();
+      matchingBrace.set(open, i);
+      matchingBrace.set(i, open);
+    }
+  }
+
+  const funcScopeNamesForBrace = new Map(); // `{` token idx -> Set<string> of parameter / fn names
+  const blockScopeNamesForBrace = new Map(); // `{` token idx -> Set<string> of block declarations (for, catch, block let/const/fn/class)
+
+  function getBlockSet(braceIdx) {
+    let s = blockScopeNamesForBrace.get(braceIdx);
+    if (!s) {
+      s = new Set();
+      blockScopeNamesForBrace.set(braceIdx, s);
+    }
+    return s;
+  }
+
+  function collectVariableStmt(startIdx, scopeSet) {
+    let i = startIdx;
+    while (i < tokens.length) {
+      const { names, nextIdx } = readBindingPattern(tokens, i, ['=', ',', ';', 'in', 'of']);
+      for (const n of names) scopeSet.add(n);
+      // Mark identifiers inside binding pattern
+      for (let k = i; k < nextIdx; k += 1) {
+        if (tokens[k].type === 'id' && tokens[k + 1]?.value !== ':') bindingIndices.add(k);
+      }
+      i = nextIdx;
+      if (tokens[i]?.value === '=') {
+        // skip initializer expression at depth 0 until `,` or `;`
+        let d = 0;
+        i += 1;
+        while (i < tokens.length) {
+          const v = tokens[i].value;
+          if (v === '(' || v === '[' || v === '{' || tokens[i].type === 'tpl_head') d += 1;
+          else if (v === ')' || v === ']' || v === '}' || tokens[i].type === 'tpl_tail') {
+            if (d === 0) break;
+            d -= 1;
+          } else if (d === 0 && (v === ',' || v === ';')) break;
+          i += 1;
+        }
+      }
+      if (tokens[i]?.value === ',') {
+        i += 1;
+        continue;
+      }
+      break;
+    }
+    return i;
+  }
+
+  const scanBraceStack = [-1];
+  const fnBoundaryStack = [-1]; // braceIdx of enclosing function/module for `var` hoisting
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    const t = tokens[i];
+    const prev = tokens[i - 1];
+
+    if (t.value === '{' || t.type === 'tpl_head' || t.type === 'tpl_mid') {
+      scanBraceStack.push(i);
+      continue;
+    }
+    if (t.value === '}' || t.type === 'tpl_tail') {
+      if (fnBoundaryStack[fnBoundaryStack.length - 1] === matchingBrace.get(i)) {
+        fnBoundaryStack.pop();
+      }
+      scanBraceStack.pop();
+      continue;
+    }
+
+    const activeBlockIdx = scanBraceStack[scanBraceStack.length - 1];
+    const activeFnIdx = fnBoundaryStack[fnBoundaryStack.length - 1];
+
+    // `function foo(...) { ... }` or `function (...) { ... }`
+    if (t.type === 'id' && t.value === 'function' && prev?.value !== '.') {
+      let j = i + 1;
+      if (tokens[j]?.value === '*') j += 1;
+      let fnName = null;
+      if (tokens[j]?.type === 'id') {
+        fnName = tokens[j].value;
+        // Function declaration adds name to enclosing block, expression to its own body
+        const isDecl = !prev || ['export', 'default', ';', '{', '}'].includes(prev.value);
+        if (isDecl) getBlockSet(activeBlockIdx).add(fnName);
+        bindingIndices.add(j);
+        j += 1;
+      }
+      if (tokens[j]?.value === '(') {
+        const closeParen = matchingParen.get(j);
+        if (closeParen !== undefined && tokens[closeParen + 1]?.value === '{') {
+          const bodyBrace = closeParen + 1;
+          const fnSet = funcScopeNamesForBrace.get(bodyBrace) ?? new Set();
+          if (fnName) fnSet.add(fnName);
+          const { names, indices } = readBindingPattern(tokens, j + 1, [')']);
+          for (const n of names) fnSet.add(n);
+          for (const k of indices) bindingIndices.add(k);
+          funcScopeNamesForBrace.set(bodyBrace, fnSet);
+          fnBoundaryStack.push(bodyBrace);
+        }
+      }
+      continue;
+    }
+
+    // Class declaration / expression
+    if (t.type === 'id' && t.value === 'class' && prev?.value !== '.' && tokens[i + 1]?.type === 'id') {
+      getBlockSet(activeBlockIdx).add(tokens[i + 1].value);
+      bindingIndices.add(i + 1);
+      continue;
+    }
+
+    // Arrow functions: `(params) => ...` or `param => ...`
+    if (t.value === '=>') {
+      let paramNames = [];
+      if (prev?.value === ')') {
+        const openParen = matchingParen.get(i - 1);
+        if (openParen !== undefined) {
+          const res = readBindingPattern(tokens, openParen + 1, [')']);
+          paramNames = res.names;
+          for (const k of res.indices) bindingIndices.add(k);
+        }
+      } else if (prev?.type === 'id') {
+        paramNames = [prev.value];
+        bindingIndices.add(i - 1);
+      }
+      if (tokens[i + 1]?.value === '{') {
+        const bodyBrace = i + 1;
+        const fnSet = funcScopeNamesForBrace.get(bodyBrace) ?? new Set();
+        for (const n of paramNames) fnSet.add(n);
+        funcScopeNamesForBrace.set(bodyBrace, fnSet);
+        fnBoundaryStack.push(bodyBrace);
+      } else {
+        pushExprScopeIdx.set(i, new Set(paramNames));
+      }
+      continue;
+    }
+
+    // Method shorthand in object/class: `foo(params) { ... }` (excluding control flow like `if (...) {`, `catch (e) {`)
+    if (
+      t.value === '(' &&
+      prev?.type === 'id' &&
+      !isBlockKeywordId(prev) &&
+      tokens[i - 2]?.value !== 'function' &&
+      !['return', 'throw', 'await', 'yield', 'new', 'typeof', 'void', 'delete'].includes(prev.value)
+    ) {
+      const closeParen = matchingParen.get(i);
+      if (closeParen !== undefined && tokens[closeParen + 1]?.value === '{') {
+        const bodyBrace = closeParen + 1;
+        // Ensure this isn't an `export`/`const` call like `foo() {` — method declarations always live inside `{ ... }` or class
+        if (activeBlockIdx !== -1) {
+          const fnSet = funcScopeNamesForBrace.get(bodyBrace) ?? new Set();
+          const { names, indices } = readBindingPattern(tokens, i + 1, [')']);
+          for (const n of names) fnSet.add(n);
+          for (const k of indices) bindingIndices.add(k);
+          funcScopeNamesForBrace.set(bodyBrace, fnSet);
+          fnBoundaryStack.push(bodyBrace);
+        }
+      }
+    }
+
+    // `catch (err) { ... }`
+    if (t.type === 'id' && t.value === 'catch' && tokens[i + 1]?.value === '(') {
+      const closeParen = matchingParen.get(i + 1);
+      if (closeParen !== undefined && tokens[closeParen + 1]?.value === '{') {
+        const catchSet = getBlockSet(closeParen + 1);
+        const { names, indices } = readBindingPattern(tokens, i + 2, [')']);
+        for (const n of names) catchSet.add(n);
+        for (const k of indices) bindingIndices.add(k);
+      }
+      continue;
+    }
+
+    // `for (const/let/var x ...)`
+    if (t.type === 'id' && t.value === 'for' && tokens[i + 1]?.value === '(') {
+      const closeParen = matchingParen.get(i + 1);
+      const decl = tokens[i + 2];
+      if (
+        closeParen !== undefined &&
+        decl?.type === 'id' &&
+        (decl.value === 'const' || decl.value === 'let' || decl.value === 'var')
+      ) {
+        const targetBrace =
+          decl.value === 'var'
+            ? activeFnIdx
+            : tokens[closeParen + 1]?.value === '{'
+              ? closeParen + 1
+              : activeBlockIdx;
+        const set = targetBrace === activeFnIdx && targetBrace === -1 ? topScope : getBlockSet(targetBrace);
+        collectVariableStmt(i + 3, set);
+      }
+      continue;
+    }
+
+    // `const`, `let`, `var`
+    if (
+      t.type === 'id' &&
+      (t.value === 'const' || t.value === 'let' || t.value === 'var') &&
+      prev?.value !== '.' &&
+      prev?.value !== 'for' &&
+      tokens[i + 1]?.value !== ':'
+    ) {
+      // Check not an object key `{ const: 1 }`
+      const targetIdx = t.value === 'var' ? activeFnIdx : activeBlockIdx;
+      const set = targetIdx === -1 ? topScope : getBlockSet(targetIdx);
+      collectVariableStmt(i + 1, set);
+    }
+  }
+
+  // Final pass: walk tokens tracking active scopes and collect unbound identifiers
+  const activeScopes = [topScope];
+  const scopePushReason = []; // matches activeScopes entries after index 0
+  let parenExprDepth = 0;
+
+  // Walk with simple expression-arrow depth stack
+  const exprArrows = []; // { braceDepth, parenDepth, bracketDepth, scopeSet }
+  let dBrace = 0;
+  let dParen = 0;
+  let dBracket = 0;
+
+  const isBound = (name) => {
+    for (let s = activeScopes.length - 1; s >= 0; s -= 1) {
+      if (activeScopes[s].has(name)) return true;
+    }
+    for (let s = exprArrows.length - 1; s >= 0; s -= 1) {
+      if (exprArrows[s].scopeSet.has(name)) return true;
+    }
+    return false;
+  };
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    const t = tokens[i];
+    const prev = tokens[i - 1];
+    const next = tokens[i + 1];
+
+    // Pop any finished expression-arrow scope when returning to its closing delimiter at same nesting
+    while (exprArrows.length > 0) {
+      const top = exprArrows[exprArrows.length - 1];
+      if (
+        dBrace < top.braceDepth ||
+        dParen < top.parenDepth ||
+        dBracket < top.bracketDepth ||
+        (dBrace === top.braceDepth &&
+          dParen === top.parenDepth &&
+          dBracket === top.bracketDepth &&
+          (t.value === ';' || t.value === ',' || t.value === ')' || t.value === ']' || t.value === '}'))
+      ) {
+        exprArrows.pop();
+      } else {
+        break;
+      }
+    }
+
+    if (t.value === '(') dParen += 1;
+    else if (t.value === ')') dParen -= 1;
+    else if (t.value === '[') dBracket += 1;
+    else if (t.value === ']') dBracket -= 1;
+
+    if (t.value === '{' || t.type === 'tpl_head' || t.type === 'tpl_mid') {
+      dBrace += 1;
+      const merged = new Set();
+      const fnSet = funcScopeNamesForBrace.get(i);
+      const blkSet = blockScopeNamesForBrace.get(i);
+      if (fnSet) for (const n of fnSet) merged.add(n);
+      if (blkSet) for (const n of blkSet) merged.add(n);
+      activeScopes.push(merged);
+      scopePushReason.push(i);
+      continue;
+    }
+
+    if (t.value === '}' || t.type === 'tpl_tail') {
+      dBrace -= 1;
+      if (activeScopes.length > 1) {
+        activeScopes.pop();
+        scopePushReason.pop();
+      }
+      continue;
+    }
+
+    if (t.value === '=>' && pushExprScopeIdx.has(i)) {
+      exprArrows.push({
+        braceDepth: dBrace,
+        parenDepth: dParen,
+        bracketDepth: dBracket,
+        scopeSet: pushExprScopeIdx.get(i),
+      });
+      continue;
+    }
+
+    if (t.type !== 'id') continue;
+    if (bindingIndices.has(i)) continue;
+    if (prev?.value === '.' || prev?.value === '?.') continue;
+    // Object property key: `{ foo: 1 }` or `{ ..., foo: 1 }` or method `{ foo() {} }`
+    if ((prev?.value === '{' || prev?.value === ',') && (next?.value === ':' || next?.value === '(')) {
+      continue;
+    }
+    // `import` / `export` specifier identifiers inside `{ ... } from '...'`
+    if (prev?.value === 'as') continue;
+
+    if (!isBound(t.value)) {
+      unboundIdentifiers.push(t.value);
+    }
+  }
+
+  void parenExprDepth;
   return {
     specifiers,
     moduleReferences,
     unresolvable,
-    intrinsicElements,
-    markupAttributes,
     domMutations,
     unboundIdentifiers,
   };
 }
 
+/** Validates JS module syntax with V8 and extracts imports, DOM mutations, and unbound globals. */
+export function inspectSource(code, file) {
+  const syntax = spawnSync(process.execPath, ['--input-type=module', '--check'], {
+    input: code,
+    encoding: 'utf8',
+  });
+  if (syntax.status !== 0) {
+    throw new Error((syntax.stderr || syntax.stdout || `Syntax error in ${file}`).trim());
+  }
+  const tokens = tokenizeJs(code);
+  return analyzeModule(tokens);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Policy enforcement
+
 function resolveRelative(root, fromFile, specifier, extensions) {
   const base = posix(relative(root, resolve(root, dirname(fromFile), specifier)));
-  const withoutJs = base.replace(/\.jsx?$/, '');
-  const candidates = [
-    base,
-    ...extensions.map((e) => withoutJs + e),
-    ...extensions.map((e) => `${base}/index${e}`),
-  ];
+  const candidates = [base];
+  const extMatch = /\.[cm]?js$/.test(base);
+  if (!extMatch && !base.endsWith('.css')) {
+    for (const e of extensions) candidates.push(`${base}${e}`);
+    for (const e of extensions) candidates.push(`${base}/index${e}`);
+  }
   for (const candidate of candidates) {
     const full = join(root, candidate);
     if (existsSync(full) && statSync(full).isFile()) return candidate;
@@ -535,56 +1038,12 @@ function resolveRelative(root, fromFile, specifier, extensions) {
   return null;
 }
 
-function workspaceOf(file, policy) {
-  return (
-    policy.workspaces.find((workspace) => file === workspace || file.startsWith(`${workspace}/`)) ??
-    null
-  );
+function packageOwnerOf(file) {
+  const match = /^(packages\/[^/]+|example)\//.exec(file);
+  return match ? match[1] : null;
 }
 
 const featureOf = (file) => /\/features\/([^/]+)\//.exec(file)?.[1] ?? null;
-
-function checkManifests(root, policy, violations) {
-  const readJson = (path) => JSON.parse(readFileSync(join(root, path), 'utf8'));
-  const rootManifest = readJson('package.json');
-  const declared = [...(rootManifest.workspaces ?? [])].sort();
-  if (JSON.stringify(declared) !== JSON.stringify([...policy.workspaces].sort())) {
-    violations.push({
-      file: 'package.json',
-      rule: 'workspaces',
-      message: `Workspace list ${JSON.stringify(declared)} does not match the checked roots ${JSON.stringify(policy.workspaces)}.`,
-    });
-  }
-  for (const [name, spec] of Object.entries(policy.workspacePackages)) {
-    const path = `${spec.root}/package.json`;
-    const manifest = readJson(path);
-    const same = (actual, expected) =>
-      JSON.stringify(Object.keys(actual ?? {}).sort()) === JSON.stringify([...expected].sort());
-    if (manifest.name !== name)
-      violations.push({ file: path, rule: 'manifest', message: `Expected package name ${name}.` });
-    if (!same(manifest.dependencies, spec.dependencies)) {
-      violations.push({
-        file: path,
-        rule: 'manifest',
-        message: `Runtime dependencies must be exactly ${JSON.stringify(spec.dependencies)}.`,
-      });
-    }
-    if (!same(manifest.peerDependencies, spec.peerDependencies)) {
-      violations.push({
-        file: path,
-        rule: 'manifest',
-        message: `Peer dependencies must be exactly ${JSON.stringify(spec.peerDependencies)}.`,
-      });
-    }
-    if (!same(manifest.exports, spec.entries)) {
-      violations.push({
-        file: path,
-        rule: 'manifest',
-        message: `Public entries must be exactly ${JSON.stringify(spec.entries)}; internal files stay unreachable.`,
-      });
-    }
-  }
-}
 
 function findCycle(graph) {
   const state = new Map();
@@ -612,17 +1071,16 @@ function findCycle(graph) {
   return null;
 }
 
-/** The layers a file under the same source root could belong to, one per line. */
 function describeLayers(file, policy) {
   const sourceRoot = policy.sourceRoots.find((candidate) => file.startsWith(`${candidate}/`));
   const rows = Object.entries(policy.layers)
     .map(([name, layer]) => ({
       name,
-      paths: layer.paths.map(readablePath).filter((path) => path.startsWith(`${sourceRoot}/`)),
+      paths: layer.paths.map(readablePath).filter((p) => p.startsWith(`${sourceRoot}/`)),
       description: layer.description ?? '',
     }))
     .filter((row) => row.paths.length > 0);
-  const width = Math.max(...rows.map((row) => row.name.length));
+  const width = rows.length > 0 ? Math.max(...rows.map((row) => row.name.length)) : 12;
   return rows
     .map(
       (row) =>
@@ -631,7 +1089,6 @@ function describeLayers(file, policy) {
     .join('\n');
 }
 
-/** What to do instead when a layer that builds elements reaches for a page-wide global. */
 function platformHint(name, layer) {
   if (!layer.markup) return '';
   if (name === 'document')
@@ -646,13 +1103,17 @@ export function checkArchitecture({ root, policy }) {
   const violations = [];
   const styleRoots = policy.styleRoots ?? [];
   const styleFiles = [];
+  const report = (file, rule, message) => violations.push({ file, rule, message });
+
+  checkNoPackageManifests(root, violations);
+
   const files = policy.sourceRoots.flatMap((sourceRoot) =>
     listSourceFiles(root, sourceRoot, policy.extensions, violations, styleRoots, styleFiles),
   );
   const fileSet = new Set(files);
   const styleSet = new Set(styleFiles);
+  const publicEntriesByPkg = policy.publicEntries ?? {};
   const graph = new Map();
-  const report = (file, rule, message) => violations.push({ file, rule, message });
 
   if (policy.htmlEntry) {
     const htmlPath = join(root, policy.htmlEntry);
@@ -667,8 +1128,6 @@ export function checkArchitecture({ root, policy }) {
       }
     }
   }
-
-  checkManifests(root, policy, violations);
 
   for (const file of files) {
     const layerName = layerOf(file, policy);
@@ -701,117 +1160,103 @@ export function checkArchitecture({ root, policy }) {
 
     for (const ref of facts.moduleReferences) {
       const { specifier, kind, names, hasWildcardOrDefault } = ref;
-      if (specifier.startsWith('.')) {
-        const target = resolveRelative(root, file, specifier, policy.extensions);
-        if (target === null) {
+      if (!specifier.startsWith('.')) {
+        if (!layer.packages.includes(specifier)) {
           report(
             file,
-            'missing-dependency',
-            `Relative import "${specifier}" does not resolve to a file.`,
-          );
-          continue;
-        }
-        if (workspaceOf(target, policy) !== workspaceOf(file, policy)) {
-          report(
-            file,
-            'cross-package',
-            `"${specifier}" reaches into another package by path. Import its public name instead.`,
-          );
-          continue;
-        }
-        const isStyle = target.endsWith('.css');
-        if (isStyle && !styleSet.has(target)) {
-          report(
-            file,
-            'style-ownership',
-            `"${specifier}" resolves to ${target}. A stylesheet may live only under: ${styleRoots.join(', ')}.`,
-          );
-          continue;
-        }
-        if (!isStyle && !fileSet.has(target)) {
-          report(
-            file,
-            'unclassified',
-            `"${specifier}" resolves to ${target}, which is not a checked source file. Checked files end in ${policy.extensions.join(', ')} and live under ${policy.sourceRoots.join(', ')}.`,
-          );
-          continue;
-        }
-        if (!isStyle) edges.add(target);
-        const targetLayer = layerOf(target, policy);
-        if (typeof targetLayer !== 'string') continue;
-        if (!layer.dependsOn.includes(targetLayer)) {
-          report(file, 'layer', `${layerName} may not depend on ${targetLayer} ("${specifier}").`);
-        }
-        const from = featureOf(file);
-        const to = featureOf(target);
-        if (from && to && from !== to) {
-          report(
-            file,
-            'cross-feature',
-            `Feature "${from}" may not import feature "${to}" ("${specifier}").`,
+            'external-package',
+            `${layerName} may not import "${specifier}". Zero external or bare package imports are allowed.`,
           );
         }
         continue;
       }
-      const owner = Object.entries(policy.workspacePackages).find(
-        ([name]) => specifier === name || specifier.startsWith(`${name}/`),
-      );
-      if (owner) {
-        const [name, spec] = owner;
-        const entry = specifier === name ? '.' : `.${specifier.slice(name.length)}`;
-        if (!spec.entries.includes(entry)) {
-          report(file, 'internal-access', `"${specifier}" is not a public entry of ${name}.`);
+
+      const target = resolveRelative(root, file, specifier, policy.extensions);
+      if (target === null) {
+        report(
+          file,
+          'missing-dependency',
+          `Relative import "${specifier}" does not resolve to a file.`,
+        );
+        continue;
+      }
+      const isStyle = target.endsWith('.css');
+      if (isStyle && !styleSet.has(target)) {
+        report(
+          file,
+          'style-ownership',
+          `"${specifier}" resolves to ${target}. A stylesheet may live only under: ${styleRoots.join(', ')}.`,
+        );
+        continue;
+      }
+      if (!isStyle && !fileSet.has(target)) {
+        report(
+          file,
+          'unclassified',
+          `"${specifier}" resolves to ${target}, which is not a checked source file. Checked files end in ${policy.extensions.join(', ')} and live under ${policy.sourceRoots.join(', ')}.`,
+        );
+        continue;
+      }
+      if (!isStyle) edges.add(target);
+
+      const fromPkg = packageOwnerOf(file);
+      const targetPkg = packageOwnerOf(target);
+      const allowedPublic = targetPkg ? publicEntriesByPkg[targetPkg] : null;
+      if (allowedPublic && fromPkg !== targetPkg && !allowedPublic.includes(target)) {
+        report(
+          file,
+          'internal-access',
+          `"${specifier}" reaches into private module ${target}; import public entry ${allowedPublic.join(' or ')} instead.`,
+        );
+        continue;
+      }
+      if (allowedPublic && fromPkg === targetPkg && allowedPublic.includes(target)) {
+        report(
+          file,
+          'self-import',
+          `${targetPkg} files must import sibling modules directly rather than re-importing public entry ${target}.`,
+        );
+        continue;
+      }
+
+      const targetLayer = layerOf(target, policy);
+      if (typeof targetLayer !== 'string') continue;
+      if (!layer.dependsOn.includes(targetLayer)) {
+        report(file, 'layer', `${layerName} may not depend on ${targetLayer} ("${specifier}").`);
+        continue;
+      }
+
+      const from = featureOf(file);
+      const to = featureOf(target);
+      if (from && to && from !== to) {
+        report(
+          file,
+          'cross-feature',
+          `Feature "${from}" may not import feature "${to}" ("${specifier}").`,
+        );
+      }
+
+      if (targetPkg === 'packages/dom' && layer.domSymbols) {
+        if (hasWildcardOrDefault) {
+          report(
+            file,
+            'dom-symbol',
+            `${layerName} may not use "${kind}" on packages/dom; named imports must be drawn from ${layer.domSymbols.join(', ')}.`,
+          );
         }
-        if (workspaceOf(file, policy) === spec.root) {
-          report(file, 'self-import', `${name} must import its own files by relative path.`);
-        } else if (!layer.dependsOn.includes(spec.layer)) {
-          report(file, 'layer', `${layerName} may not depend on ${spec.layer} ("${specifier}").`);
-        } else if (specifier === '@vanilla-web-starter/dom' && layer.domSymbols) {
-          if (hasWildcardOrDefault) {
+        for (const symbol of names) {
+          if (!layer.domSymbols.includes(symbol)) {
             report(
               file,
               'dom-symbol',
-              `${layerName} may not use "${kind}" on @vanilla-web-starter/dom; named imports must be drawn from ${layer.domSymbols.join(', ')}.`,
+              `${layerName} may not import "${symbol}" from packages/dom. Allowed: ${layer.domSymbols.join(', ')}.`,
             );
           }
-          for (const symbol of names) {
-            if (!layer.domSymbols.includes(symbol)) {
-              report(
-                file,
-                'dom-symbol',
-                `${layerName} may not import "${symbol}" from @vanilla-web-starter/dom. Allowed: ${layer.domSymbols.join(', ')}.`,
-              );
-            }
-          }
         }
-        continue;
-      }
-      if (!layer.packages.includes(specifier)) {
-        report(
-          file,
-          'external-package',
-          `${layerName} may not import "${specifier}". Allowed: ${JSON.stringify(layer.packages)}.`,
-        );
       }
     }
 
     if (!layer.markup) {
-      for (const element of new Set(facts.intrinsicElements)) {
-        report(
-          file,
-          'markup',
-          `${layerName} may not render <${element}>. Compose ui components instead.`,
-        );
-      }
-      for (const attribute of new Set(facts.markupAttributes)) {
-        if (policy.markupAttributes.includes(attribute)) {
-          report(
-            file,
-            'markup',
-            `${layerName} may not set "${attribute}". Layout and styling belong to the ui package.`,
-          );
-        }
-      }
       for (const mutation of new Set(facts.domMutations)) {
         report(
           file,

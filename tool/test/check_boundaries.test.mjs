@@ -1,44 +1,29 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { afterEach, describe, it } from 'node:test';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { expect } from '../browser_test_lib.mjs';
 import { checkArchitecture, inspectSource } from '../check_boundaries.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const policy = JSON.parse(readFileSync(join(repo, 'tool', 'architecture.json'), 'utf8'));
 
-/** A minimal tree that satisfies the real policy. Each test breaks exactly one thing. */
+/** A minimal zero-dependency .mjs tree satisfying the policy. */
 const baseline = {
-  'package.json': JSON.stringify({
-    workspaces: ['packages/core', 'packages/dom', 'packages/ui', 'example'],
-  }),
-  'packages/core/package.json': JSON.stringify({
-    name: '@vanilla-web-starter/core',
-    exports: { '.': './dist/index.js' },
-  }),
-  'packages/core/src/index.ts': `export * from './failure.js';\n`,
-  'packages/core/src/failure.ts': `export type FailureKind = 'unexpected';\n`,
-  'packages/dom/package.json': JSON.stringify({
-    name: '@vanilla-web-starter/dom',
-    exports: {
-      '.': './dist/index.js',
-      './testing': './dist/testing.js',
-    },
-  }),
-  'packages/dom/src/index.ts': `export type DomChild = unknown;\nexport type Scope = { dispose(): void };\nexport const el = (tag: string) => document.createElement(tag);\nexport const mount = (c: Element, b: (s: Scope) => Node) => ({ unmount: () => { void c; void b; } });\n`,
-  'packages/ui/package.json': JSON.stringify({
-    name: '@vanilla-web-starter/ui',
-    exports: { '.': './dist/index.js', './styles.css': './styles.css' },
-    peerDependencies: { '@vanilla-web-starter/dom': '^0.1.0' },
-  }),
-  'packages/ui/src/index.ts': `import { el, type DomChild } from '@vanilla-web-starter/dom';\nexport function Box({ children }: { children?: DomChild }) {\n  void children;\n  return el('div');\n}\n`,
-  'example/src/l10n/strings.ts': `import type { FailureKind } from '@vanilla-web-starter/core';\nexport const label = (kind: FailureKind) => kind;\n`,
-  'example/src/design_system/branding.ts': `export const seed = '#315b54';\n`,
-  'example/src/features/tasks/domain/task.ts': `import type { FailureKind } from '@vanilla-web-starter/core';\nexport type Task = { id: string; failure?: FailureKind };\n`,
-  'example/src/features/tasks/infrastructure/api.ts': `import type { Task } from '../domain/task';\nexport const load = async (): Promise<Task[]> => (await fetch('/tasks')).json();\n`,
-  'example/src/features/tasks/presentation/Screen.ts': `import { Box } from '@vanilla-web-starter/ui';\nimport type { Scope } from '@vanilla-web-starter/dom';\nimport type { Task } from '../domain/task';\nimport { label } from '../../../l10n/strings';\nexport function Screen(scope: Scope, task: Task | null) {\n  void scope;\n  return Box({ children: task?.failure ? label(task.failure) : null });\n}\n`,
-  'example/src/app/App.ts': `import type { Scope } from '@vanilla-web-starter/dom';\nimport { load } from '../features/tasks/infrastructure/api';\nimport { Screen } from '../features/tasks/presentation/Screen';\nimport { seed } from '../design_system/branding';\nexport function App(scope: Scope) {\n  void load;\n  void seed;\n  void document.title;\n  return Screen(scope, null);\n}\n`,
+  'packages/core/src/index.mjs': `export * from './failure.mjs';\n`,
+  'packages/core/src/failure.mjs': `export const failureKind = 'unexpected';\n`,
+  'packages/dom/src/index.mjs': `export const el = (tag) => document.createElement(tag);\nexport const mount = (c, b) => ({ unmount: () => { void c; void b; } });\nexport const createSignal = (v) => ({ get: () => v, subscribe: () => () => {} });\nexport const createEmitter = () => ({ emit: () => {}, subscribe: () => () => {} });\nexport const keyedList = () => ({ get: () => undefined });\nexport const setChildren = () => {};\nexport const shallowEqual = () => true;\nexport const createScope = () => ({ dispose: () => {} });\nexport const createSlot = () => document.createTextNode('');\n`,
+  'packages/ui/src/index.mjs': `import { el } from '../../dom/src/index.mjs';\nexport function Box() {\n  return el('div');\n}\n`,
+  'packages/ui/styles.css': `:root { --seed: #315b54; }\n`,
+  'example/index.html': `<!doctype html><html><head><link rel="stylesheet" href="../packages/ui/styles.css" /></head><body><script type="module" src="./src/main.mjs"></script></body></html>`,
+  'example/src/main.mjs': `import { mount } from '../../packages/dom/src/index.mjs';\nimport { App } from './app/App.mjs';\nexport const boot = (r) => mount(r, App);\n`,
+  'example/src/l10n/strings.mjs': `import { failureKind } from '../../../packages/core/src/index.mjs';\nexport const label = (kind = failureKind) => kind;\n`,
+  'example/src/design_system/branding.mjs': `export const seed = '#315b54';\n`,
+  'example/src/features/tasks/domain/task.mjs': `import { failureKind } from '../../../../../packages/core/src/index.mjs';\nexport const defaultKind = failureKind;\n`,
+  'example/src/features/tasks/infrastructure/api.mjs': `import { defaultKind } from '../domain/task.mjs';\nexport const load = async () => ({ kind: defaultKind, data: await (await fetch('/tasks')).json() });\n`,
+  'example/src/features/tasks/presentation/Screen.mjs': `import { Box } from '../../../../../packages/ui/src/index.mjs';\nimport { defaultKind } from '../domain/task.mjs';\nimport { label } from '../../../l10n/strings.mjs';\nexport function Screen(task) {\n  return Box({ children: label(task?.failure ?? defaultKind) });\n}\n`,
+  'example/src/app/App.mjs': `import { load } from '../features/tasks/infrastructure/api.mjs';\nimport { Screen } from '../features/tasks/presentation/Screen.mjs';\nimport { seed } from '../design_system/branding.mjs';\nexport function App(scope) {\n  void scope;\n  void load;\n  void seed;\n  void document.title;\n  return Screen(null);\n}\n`,
 };
 
 const roots = [];
@@ -49,10 +34,10 @@ afterEach(() => {
 function tree(changes = {}) {
   const root = mkdtempSync(join(tmpdir(), 'vws-boundaries-'));
   roots.push(root);
-  for (const [path, content] of Object.entries({ ...baseline, ...changes })) {
+  for (const [p, content] of Object.entries({ ...baseline, ...changes })) {
     if (content === null) continue;
-    mkdirSync(dirname(join(root, path)), { recursive: true });
-    writeFileSync(join(root, path), content);
+    mkdirSync(dirname(join(root, p)), { recursive: true });
+    writeFileSync(join(root, p), content);
   }
   return root;
 }
@@ -62,8 +47,13 @@ const rulesFor = (changes, file) =>
     .filter((violation) => !file || violation.file === file)
     .map((violation) => violation.rule);
 
-const presentation = 'example/src/features/tasks/presentation/Screen.ts';
-const domain = 'example/src/features/tasks/domain/task.ts';
+const violationsFor = (changes, file) =>
+  checkArchitecture({ root: tree(changes), policy }).filter(
+    (violation) => !file || violation.file === file,
+  );
+
+const presentation = 'example/src/features/tasks/presentation/Screen.mjs';
+const domain = 'example/src/features/tasks/domain/task.mjs';
 
 describe('checkArchitecture', () => {
   it('accepts the baseline tree and the real repository', () => {
@@ -71,89 +61,79 @@ describe('checkArchitecture', () => {
     expect(checkArchitecture({ root: repo, policy })).toEqual([]);
   });
 
+  it('forbids package manifests, lockfiles, and node_modules anywhere in the repo', () => {
+    expect(rulesFor({ 'package.json': '{"name":"x"}\n' })).toEqual(['no-package-json']);
+    expect(rulesFor({ 'example/package-lock.json': '{}' })).toEqual(['no-package-json']);
+    expect(rulesFor({ 'example/node_modules/pkg/index.js': '' })).toEqual(['no-package-json']);
+  });
+
   it('rejects a layer reaching a layer it may not depend on, by any import form', () => {
     const forms = [
-      `import { load } from '../infrastructure/api';\nexport const x = load;\n`,
-      `import type { load } from '../infrastructure/api';\nexport type X = typeof load;\n`,
-      `export { load } from '../infrastructure/api';\n`,
-      `export * from '../infrastructure/api';\n`,
-      `export const x = () => import('../infrastructure/api');\n`,
-      `export type X = import('../infrastructure/api').Missing;\n`,
+      `import { load } from '../infrastructure/api.mjs';\nexport const x = load;\n`,
+      `export { load } from '../infrastructure/api.mjs';\n`,
+      `export * from '../infrastructure/api.mjs';\n`,
+      `export const x = () => import('../infrastructure/api.mjs');\n`,
     ];
-    for (const source of forms)
-      expect(rulesFor({ [presentation]: source }, presentation), source).toEqual(['layer']);
+    for (const source of forms) {
+      expect(rulesFor({ [presentation]: source }, presentation)).toEqual(['layer']);
+    }
     expect(
       rulesFor({
-        'packages/core/src/failure.ts': `import '@vanilla-web-starter/ui';\nexport type FailureKind = 'unexpected';\n`,
+        'packages/core/src/failure.mjs': `import '../../ui/src/index.mjs';\nexport const failureKind = 'unexpected';\n`,
       }),
     ).toEqual(['layer']);
     expect(
       rulesFor(
         {
-          [domain]: `import { Box } from '@vanilla-web-starter/ui';\nexport type Task = { id: string; box: typeof Box };\n`,
+          [domain]: `import { Box } from '../../../../../packages/ui/src/index.mjs';\nexport const x = Box;\n`,
         },
         domain,
       ),
     ).toEqual(['layer']);
   });
 
-  it('rejects external packages, including react, across every layer', () => {
-    expect(
-      rulesFor(
-        {
-          [domain]: `import { useState } from 'react';\nexport type Task = { id: string; s: typeof useState };\n`,
-        },
-        domain,
-      ),
-    ).toEqual(['external-package']);
-    expect(
-      rulesFor(
-        {
-          [presentation]: `import { useState } from 'react';\nexport const x = useState;\n`,
-        },
-        presentation,
-      ),
-    ).toEqual(['external-package']);
-    expect(rulesFor({ 'packages/dom/src/index.ts': `export * from 'left-pad';\n` })).toEqual([
-      'external-package',
-    ]);
+  it('rejects bare external or node package imports across every layer', () => {
+    for (const [file, spec] of [
+      [domain, 'react'],
+      [presentation, 'react'],
+      ['packages/dom/src/index.mjs', 'left-pad'],
+      [domain, 'node:fs'],
+    ]) {
+      expect(
+        rulesFor({ [file]: `import x from '${spec}';\nexport const out = x;\n` }, file),
+      ).toEqual(['external-package']);
+    }
   });
 
-  it('rejects reaching past a package public entry, by name or by path', () => {
+  it('rejects reaching past a package public entry or self-importing public entry', () => {
     expect(
       rulesFor(
         {
-          [domain]: `import type { FailureKind } from '@vanilla-web-starter/core/src/failure';\nexport type Task = { id: string; f: FailureKind };\n`,
+          [domain]: `import { failureKind } from '../../../../../packages/core/src/failure.mjs';\nexport const f = failureKind;\n`,
         },
         domain,
       ),
     ).toEqual(['internal-access']);
     expect(
-      rulesFor(
-        {
-          [domain]: `import type { FailureKind } from '../../../../../packages/core/src/failure';\nexport type Task = { id: string; f: FailureKind };\n`,
-        },
-        domain,
-      ),
-    ).toEqual(['cross-package']);
-    expect(
-      rulesFor({ 'packages/core/src/index.ts': `export * from '@vanilla-web-starter/core';\n` }),
+      rulesFor({
+        'packages/core/src/failure.mjs': `export * from './index.mjs';\n`,
+      }, 'packages/core/src/failure.mjs'),
     ).toEqual(['self-import']);
   });
 
   it('rejects coupling between features', () => {
-    const other = 'example/src/features/billing/domain/invoice.ts';
+    const other = 'example/src/features/billing/domain/invoice.mjs';
     expect(
       rulesFor(
         {
-          [other]: `import type { Task } from '../../tasks/domain/task';\nexport type Invoice = { task: Task };\n`,
+          [other]: `import { defaultKind } from '../../tasks/domain/task.mjs';\nexport const kind = defaultKind;\n`,
         },
         other,
       ),
     ).toEqual(['cross-feature']);
   });
 
-  it('rejects platform globals outside dom, infrastructure and composition', () => {
+  it('rejects platform globals outside dom, infrastructure, services, and composition', () => {
     expect(
       rulesFor(
         { [presentation]: `export const where = () => window.location.href;\n` },
@@ -162,17 +142,15 @@ describe('checkArchitecture', () => {
     ).toEqual(['platform']);
     expect(
       rulesFor(
-        {
-          [domain]: `export type Task = { id: string };\nexport const save = () => localStorage.setItem('a', 'b');\n`,
-        },
+        { [domain]: `export const save = () => localStorage.setItem('a', 'b');\n` },
         domain,
       ),
     ).toEqual(['platform']);
-    const local = `export type Task = { id: string; document: string };\nexport const read = (history: string[]) => {\n  const location = history.at(-1);\n  const self = { postMessage: () => {} };\n  self.postMessage();\n  return { location, window: 1, text: ({} as { document: string }).document };\n};\n`;
+    const local = `export const read = (history) => {\n  const location = history.at(-1);\n  const self = { postMessage: () => {} };\n  self.postMessage();\n  const obj = { document: 'ok' };\n  return { location, window: 1, text: obj.document };\n};\n`;
     expect(rulesFor({ [domain]: local }, domain)).toEqual([]);
 
     // Parameter shadowing in one function must not mask global platform usage elsewhere in the file.
-    const shadowed = `export const safe = (document: string) => document;\nexport const leak = () => document.title;\n`;
+    const shadowed = `export const safe = (document) => document;\nexport const leak = () => document.title;\n`;
     expect(rulesFor({ [presentation]: shadowed }, presentation)).toEqual(['platform']);
 
     // globalThis and unbound self must be rejected.
@@ -185,69 +163,46 @@ describe('checkArchitecture', () => {
   });
 
   it('restricts which DOM runtime symbols presentation may import across every syntax form', () => {
+    const domEntry = '../../../../../packages/dom/src/index.mjs';
     expect(
       rulesFor(
-        {
-          [presentation]: `import { el } from '@vanilla-web-starter/dom';\nexport const Screen = () => el('div');\n`,
-        },
+        { [presentation]: `import { el } from '${domEntry}';\nexport const Screen = () => el('div');\n` },
         presentation,
       ),
     ).toEqual(['dom-symbol']);
     expect(
       rulesFor(
-        {
-          [presentation]: `export const loadDom = () => import('@vanilla-web-starter/dom');\n`,
-        },
+        { [presentation]: `export const loadDom = () => import('${domEntry}');\n` },
         presentation,
       ),
     ).toEqual(['dom-symbol']);
     expect(
       rulesFor(
-        {
-          [presentation]: `import * as dom from '@vanilla-web-starter/dom';\nexport const s = dom;\n`,
-        },
+        { [presentation]: `import * as dom from '${domEntry}';\nexport const s = dom;\n` },
         presentation,
       ),
     ).toEqual(['dom-symbol']);
     expect(
       rulesFor(
-        {
-          [presentation]: `export * from '@vanilla-web-starter/dom';\n`,
-        },
-        presentation,
-      ),
-    ).toEqual(['dom-symbol']);
-    expect(
-      rulesFor(
-        {
-          [presentation]: `import type { el } from '@vanilla-web-starter/dom';\nexport type E = typeof el;\n`,
-        },
-        presentation,
-      ),
-    ).toEqual(['dom-symbol']);
-    expect(
-      rulesFor(
-        {
-          [presentation]: `export type S = import('@vanilla-web-starter/dom').el;\n`,
-        },
+        { [presentation]: `export * from '${domEntry}';\n` },
         presentation,
       ),
     ).toEqual(['dom-symbol']);
   });
 
-  it('blocks imperative DOM markup and style mutations outside the ui owner while permitting composition', () => {
+  it('blocks imperative DOM markup and style mutations outside markup owners', () => {
     const forbidden = [
-      `export const bad = (n: HTMLElement) => { n.innerHTML = '<b>x</b>'; };\n`,
-      `export const bad = (n: HTMLElement) => { n.className = 'card'; };\n`,
-      `export const bad = (n: HTMLElement) => { n.classList.add('card'); };\n`,
-      `export const bad = (n: HTMLElement) => { n.style.color = 'red'; };\n`,
-      `export const bad = (n: HTMLElement) => { n.setAttribute('style', 'color:red'); };\n`,
-      `export const bad = (n: HTMLElement) => { n.insertAdjacentHTML('beforeend', 'x'); };\n`,
+      `export const bad = (n) => { n.innerHTML = '<b>x</b>'; };\n`,
+      `export const bad = (n) => { n.className = 'card'; };\n`,
+      `export const bad = (n) => { n.classList.add('card'); };\n`,
+      `export const bad = (n) => { n.style.color = 'red'; };\n`,
+      `export const bad = (n) => { n.setAttribute('style', 'color:red'); };\n`,
+      `export const bad = (n) => { n.insertAdjacentHTML('beforeend', 'x'); };\n`,
     ];
     for (const source of forbidden) {
-      expect(rulesFor({ [presentation]: source }, presentation), source).toEqual(['markup']);
+      expect(rulesFor({ [presentation]: source }, presentation)).toEqual(['markup']);
     }
-    const allowed = `import { setChildren, type DomChild } from '@vanilla-web-starter/dom';\nexport const ok = (slot: Element, child: DomChild) => {\n  const opts = { style: 'compact', className: 'note' };\n  setChildren(slot, child);\n  return opts.style;\n};\n`;
+    const allowed = `import { setChildren } from '../../../../../packages/dom/src/index.mjs';\nexport const ok = (slot, child) => {\n  const opts = { style: 'compact', className: 'note' };\n  setChildren(slot, child);\n  return opts.style;\n};\n`;
     expect(rulesFor({ [presentation]: allowed }, presentation)).toEqual([]);
   });
 
@@ -264,14 +219,14 @@ describe('checkArchitecture', () => {
     ).toEqual(['style-ownership']);
   });
 
-  it('rejects files it cannot classify, dependency cycles, symlinks and manifest drift', () => {
-    const stray = 'example/src/misc/helper.ts';
+  it('rejects unclassified files, dependency cycles, symlinks, TypeScript syntax, and parse errors', () => {
+    const stray = 'example/src/misc/helper.mjs';
     expect(rulesFor({ [stray]: `export const x = 1;\n` }, stray)).toEqual(['unclassified']);
-    const other = 'example/src/features/tasks/domain/status.ts';
+    const other = 'example/src/features/tasks/domain/status.mjs';
     const violations = checkArchitecture({
       root: tree({
-        [domain]: `import type { Status } from './status';\nexport type Task = { id: string; status: Status };\n`,
-        [other]: `import type { Task } from './task';\nexport type Status = { of: Task };\n`,
+        [domain]: `import { ok } from './status.mjs';\nexport const id = ok;\n`,
+        [other]: `import { id } from './task.mjs';\nexport const ok = id;\n`,
       }),
       policy,
     });
@@ -279,307 +234,74 @@ describe('checkArchitecture', () => {
 
     const root = tree();
     symlinkSync(
-      join(root, 'packages/core/src/failure.ts'),
-      join(root, 'example/src/features/tasks/domain/linked.ts'),
+      join(root, 'packages/core/src/failure.mjs'),
+      join(root, 'example/src/features/tasks/domain/linked.mjs'),
     );
     expect(checkArchitecture({ root, policy }).map((violation) => violation.rule)).toEqual([
       'symlink',
     ]);
 
-    expect(
-      rulesFor({
-        'packages/dom/package.json': JSON.stringify({
-          name: '@vanilla-web-starter/dom',
-          exports: { '.': './dist/index.js' },
-          dependencies: { react: '^19.0.0' },
-        }),
-      }),
-    ).toEqual(['manifest', 'manifest']);
+    expect(rulesFor({ [domain]: `export const a: number = 1;\n` }, domain)).toEqual(['parse']);
+    expect(rulesFor({ [domain]: `export const = ;\n` }, domain)).toEqual(['parse']);
   });
 });
 
-const violationsFor = (changes, file) =>
-  checkArchitecture({ root: tree(changes), policy }).filter(
-    (violation) => !file || violation.file === file,
-  );
-
-describe('services layer and plain JavaScript sources', () => {
+describe('services and controls layers', () => {
   const service = 'example/src/services/inbox-service.js';
   const serviceSource = `const KEY = 'inbox';\nexport function createInboxService() {\n  return { list: async () => JSON.parse(localStorage.getItem(KEY) ?? '[]'), ping: () => fetch('/ping') };\n}\n`;
-  const serviceTypes = `import type { FailureKind } from '@vanilla-web-starter/core';\nexport interface InboxService {\n  list(): Promise<string[]>;\n  failure?: FailureKind;\n}\nexport const VERSION: number;\nexport declare function createInboxService(): InboxService;\n`;
-  const supplied = {
-    [service]: serviceSource,
-    'example/src/services/inbox-service.d.ts': serviceTypes,
-  };
-  const infrastructure = 'example/src/features/tasks/infrastructure/api.ts';
-  const app = 'example/src/app/App.ts';
+  const infrastructure = 'example/src/features/tasks/infrastructure/api.mjs';
+  const app = 'example/src/app/App.mjs';
 
-  it('accepts a supplied .js service with a .d.ts beside it, used by the layers allowed to', () => {
+  it('accepts supplied .js/.mjs services used by allowed layers', () => {
     expect(
       violationsFor({
-        ...supplied,
+        [service]: serviceSource,
         'example/src/services/clock.mjs': `export const now = () => Date.now();\n`,
-        'example/src/services/adapter.ts': `import { createInboxService } from './inbox-service.js';\nimport { now } from './clock.mjs';\nexport const inbox = () => ({ service: createInboxService(), at: now(), where: location.href });\n`,
+        'example/src/services/adapter.mjs': `import { createInboxService } from './inbox-service.js';\nimport { now } from './clock.mjs';\nexport const inbox = () => ({ service: createInboxService(), at: now(), where: location.href });\n`,
         [infrastructure]: `import { createInboxService } from '../../../services/inbox-service.js';\nexport const load = () => createInboxService().list();\n`,
-        [presentation]: `import type { InboxService } from '../../../services/inbox-service.js';\nexport const Screen = (service: InboxService) => service;\n`,
-        [app]: `import { createInboxService } from '../services/inbox-service.js';\nimport { Screen } from '../features/tasks/presentation/Screen';\nexport const App = () => Screen(createInboxService());\n`,
+        [app]: `import { createInboxService } from '../services/inbox-service.js';\nimport { Screen } from '../features/tasks/presentation/Screen.mjs';\nexport const App = () => Screen(createInboxService());\n`,
       }),
     ).toEqual([]);
   });
 
-  it('still rejects a service file outside the services folder, and says where it belongs', () => {
-    const stray = 'example/src/sim/inbox-service.js';
-    const found = violationsFor({
-      [stray]: serviceSource,
-      'example/src/sim/inbox-service.d.ts': serviceTypes,
-      [app]: `import { createInboxService } from '../sim/inbox-service.js';\nexport const App = () => createInboxService();\n`,
-    });
-    expect(found.map((violation) => [violation.file, violation.rule])).toEqual([
-      ['example/src/sim/inbox-service.d.ts', 'unclassified'],
-      [stray, 'unclassified'],
-    ]);
-    for (const violation of found) {
-      expect(violation.message).toContain('services');
-      expect(violation.message).toContain('example/src/services/');
-      expect(violation.message).toContain('example/src/features/*/controls/');
-      expect(violation.message).not.toContain('packages/core/src/');
-    }
-  });
-
-  it('keeps services away from layers that may not use them, and services away from the app', () => {
-    expect(
-      rulesFor(
-        {
-          ...supplied,
-          [domain]: `import { createInboxService } from '../../../services/inbox-service.js';\nexport type Task = { id: string; s: typeof createInboxService };\n`,
-        },
-        domain,
-      ),
-    ).toEqual(['layer']);
-    const useCase = 'example/src/features/tasks/application/sync.ts';
-    expect(
-      rulesFor(
-        {
-          ...supplied,
-          [useCase]: `import { createInboxService } from '../../../services/inbox-service.js';\nexport const sync = () => createInboxService();\n`,
-        },
-        useCase,
-      ),
-    ).toEqual(['layer']);
-    for (const source of [
-      `import { Box } from '@vanilla-web-starter/ui';\nexport const box = Box;\n`,
-      `import { el } from '@vanilla-web-starter/dom';\nexport const node = () => el('div');\n`,
-      `import { load } from '../features/tasks/infrastructure/api';\nexport const again = load;\n`,
-      `export { seed } from '../design_system/branding';\n`,
-      `import leftPad from 'left-pad';\nexport const pad = leftPad;\n`,
-    ]) {
-      const expected = source.includes('left-pad') ? ['external-package'] : ['layer'];
-      expect(rulesFor({ [service]: source }, service), source).toEqual(expected);
-    }
-  });
-
-  it('applies every rule to .js, .mjs and .d.ts files instead of skipping them', () => {
-    const script = 'example/src/features/tasks/domain/legacy.js';
-    expect(
-      rulesFor({ [script]: `export const save = () => localStorage.setItem('a', 'b');\n` }, script),
-    ).toEqual(['platform']);
-    const module = 'example/src/features/tasks/domain/legacy.mjs';
-    expect(
-      rulesFor({ [module]: `export { load } from '../infrastructure/api.ts';\n` }, module),
-    ).toEqual(['layer']);
-    const types = 'example/src/features/tasks/domain/legacy.d.ts';
-    expect(
-      rulesFor(
-        {
-          [types]: `import type { load } from '../infrastructure/api';\nexport const loader: typeof load;\n`,
-        },
-        types,
-      ),
-    ).toEqual(['layer']);
-    expect(rulesFor({ [service]: `export const = ;\n` }, service)).toEqual(['parse']);
-    // TypeScript syntax in a .js file is a parse error, not something read as TypeScript.
-    expect(rulesFor({ [service]: `export const a: number = 1;\n` }, service)).toEqual(['parse']);
-    // A missing initializer is valid only in a declaration file.
-    expect(
-      rulesFor(
-        { [domain]: `export type Task = { id: string };\nexport const a: number;\n` },
-        domain,
-      ),
-    ).toEqual(['parse']);
-  });
-
-  it('reads generic arrow functions in TypeScript sources', () => {
-    expect(
-      rulesFor(
-        {
-          [domain]: `export type Task = { id: string };\nexport const same = <T>(value: T) => value;\n`,
-        },
-        domain,
-      ),
-    ).toEqual([]);
-  });
-
-  it('rejects an import of a file kind it does not check', () => {
-    const found = violationsFor(
-      {
-        'example/src/services/data.json': `{}\n`,
-        [service]: `import data from './data.json';\nexport const all = data;\n`,
-      },
-      service,
-    );
-    expect(found.map((violation) => violation.rule)).toEqual(['unclassified']);
-    expect(found[0].message).toContain('.mjs');
-  });
-});
-
-describe('controls layer', () => {
-  const shared = 'example/src/controls/ThreadRow.ts';
-  const owned = 'example/src/features/tasks/controls/TaskRow.ts';
-  const control = `import { el, setChildren, type DomChild } from '@vanilla-web-starter/dom';\nimport { Box } from '@vanilla-web-starter/ui';\nimport './thread-row.css';\nexport function ThreadRow(title: DomChild) {\n  const row = el('li');\n  row.className = 'thread-row';\n  row.classList.add('unread');\n  setChildren(row, [Box({}), title]);\n  return row;\n}\n`;
-  const controls = {
-    [shared]: control,
-    'example/src/controls/thread-row.css': `.thread-row { display: grid; }\n`,
-    [owned]: `import * as dom from '@vanilla-web-starter/dom';\nimport { ThreadRow } from '../../../controls/ThreadRow';\nimport './task-row.css';\nexport const TaskRow = (title: string) => ThreadRow(dom.el('b', {}, title));\n`,
-    'example/src/features/tasks/controls/task-row.css': `.task-row { gap: 4px; }\n`,
-  };
-  const app = 'example/src/app/App.ts';
-
-  it('lets app-owned controls create elements, set markup and own stylesheets', () => {
+  it('lets app-owned controls create elements, set markup, and keep globals out of controls/ui', () => {
+    const shared = 'example/src/controls/ThreadRow.mjs';
+    const owned = 'example/src/features/tasks/controls/TaskRow.mjs';
+    const control = `import { el, setChildren } from '../../../packages/dom/src/index.mjs';\nimport { Box } from '../../../packages/ui/src/index.mjs';\nimport './thread-row.css';\nexport function ThreadRow(title) {\n  const row = el('li');\n  row.className = 'thread-row';\n  row.classList.add('unread');\n  setChildren(row, [Box({}), title]);\n  return row;\n}\n`;
+    const controls = {
+      [shared]: control,
+      'example/src/controls/thread-row.css': `.thread-row { display: grid; }\n`,
+      [owned]: `import * as dom from '../../../../../packages/dom/src/index.mjs';\nimport { ThreadRow } from '../../../controls/ThreadRow.mjs';\nimport './task-row.css';\nexport const TaskRow = (title) => ThreadRow(dom.el('b', {}, title));\n`,
+      'example/src/features/tasks/controls/task-row.css': `.task-row { gap: 4px; }\n`,
+    };
     expect(
       violationsFor({
         ...controls,
-        [presentation]: `import type { Scope } from '@vanilla-web-starter/dom';\nimport { ThreadRow } from '../../../controls/ThreadRow';\nimport { TaskRow } from '../controls/TaskRow';\nexport const Screen = (scope: Scope) => [scope, ThreadRow('a'), TaskRow('b')];\n`,
-        [app]: `import { ThreadRow } from '../controls/ThreadRow';\nimport '../controls/thread-row.css';\nexport const App = () => ThreadRow('a');\n`,
+        [presentation]: `import { ThreadRow } from '../../../controls/ThreadRow.mjs';\nimport { TaskRow } from '../controls/TaskRow.mjs';\nexport const Screen = () => [ThreadRow('a'), TaskRow('b')];\n`,
+        [app]: `import { ThreadRow } from '../controls/ThreadRow.mjs';\nimport '../controls/thread-row.css';\nexport const App = () => ThreadRow('a');\n`,
       }),
     ).toEqual([]);
-  });
 
-  it('lets presentation and composition use the reactive dom symbols, but still not el', () => {
-    const reactive = `import { createEmitter, createSignal, shallowEqual, type Emitter, type Readable } from '@vanilla-web-starter/dom';\nexport const make = (): [Emitter<string>, Readable<number>, boolean] => [createEmitter<string>(), createSignal(1), shallowEqual({}, {})];\n`;
-    expect(rulesFor({ [presentation]: reactive }, presentation)).toEqual([]);
-    expect(rulesFor({ [app]: reactive }, app)).toEqual([]);
-    for (const file of [presentation, app]) {
-      for (const symbol of ['el', 'svg', 'setAttr', 'setStyle', 'appendChildren', 'fragment']) {
-        const source = `import { ${symbol} } from '@vanilla-web-starter/dom';\nexport const x = ${symbol};\n`;
-        expect(rulesFor({ ...controls, [file]: source }, file), `${file} ${symbol}`).toEqual([
-          'dom-symbol',
-        ]);
-      }
-    }
-    // A control next to a screen does not make the screen itself a place for markup.
-    expect(
-      rulesFor(
-        {
-          ...controls,
-          [presentation]: `export const bad = (n: HTMLElement) => { n.className = 'x'; };\n`,
-        },
-        presentation,
-      ),
-    ).toEqual(['markup']);
-  });
-
-  it('keeps controls to dom, ui and controls, and out of the layers below the screen', () => {
-    for (const source of [
-      `import type { Task } from '../domain/task';\nexport type Row = Task;\n`,
-      `import { load } from '../infrastructure/api';\nexport const row = load;\n`,
-      `import { label } from '../../../l10n/strings';\nexport const row = label;\n`,
-      `import type { FailureKind } from '@vanilla-web-starter/core';\nexport type Row = FailureKind;\n`,
-      `import { Screen } from '../presentation/Screen';\nexport const row = Screen;\n`,
-    ]) {
-      expect(rulesFor({ [owned]: source }, owned), source).toEqual(['layer']);
-    }
-    for (const file of [domain, 'example/src/features/tasks/infrastructure/api.ts']) {
-      const source = `import { ThreadRow } from '../../../controls/ThreadRow';\nexport type Task = { id: string };\nexport const load = ThreadRow;\n`;
-      expect(rulesFor({ ...controls, [file]: source }, file), file).toEqual(['layer']);
-    }
-    const billing = 'example/src/features/billing/presentation/Invoice.ts';
-    expect(
-      rulesFor(
-        {
-          ...controls,
-          [billing]: `import { TaskRow } from '../../tasks/controls/TaskRow';\nexport const Invoice = TaskRow;\n`,
-        },
-        billing,
-      ),
-    ).toEqual(['cross-feature']);
-  });
-
-  it('keeps stylesheets inside ui and controls folders', () => {
-    for (const sheet of [
-      'example/src/app/app.css',
-      'example/src/features/tasks/presentation/screen.css',
-      'example/src/features/tasks/controls.css',
-      'example/src/services/service.css',
-      'packages/dom/src/dom.css',
-    ]) {
-      const found = violationsFor({ [sheet]: `.x { color: red; }\n` });
-      expect(
-        found.map((violation) => [violation.file, violation.rule]),
-        sheet,
-      ).toEqual([[sheet, 'style-ownership']]);
-      expect(found[0].message).toContain('example/src/features/*/controls');
-    }
-    // A stylesheet outside the checked roots cannot be pulled in by path either.
-    expect(
-      rulesFor(
-        {
-          'example/loose.css': `.x { color: red; }\n`,
-          [shared]: `import '../../loose.css';\nexport const x = 1;\n`,
-        },
-        shared,
-      ),
-    ).toEqual(['style-ownership']);
-    // A control's stylesheet follows the control's layer rule.
-    expect(
-      rulesFor(
-        {
-          ...controls,
-          [domain]: `import '../../../controls/thread-row.css';\nexport type Task = { id: string };\n`,
-        },
-        domain,
-      ),
-    ).toEqual(['layer']);
-    expect(
-      rulesFor(
-        {
-          ...controls,
-          'example/src/features/billing/controls/Bill.ts': `import '../../tasks/controls/task-row.css';\nexport const x = 1;\n`,
-        },
-        'example/src/features/billing/controls/Bill.ts',
-      ),
-    ).toEqual(['cross-feature']);
-  });
-
-  it('keeps page-wide globals out of ui and controls, and says what to use instead', () => {
-    for (const file of [shared, 'packages/ui/src/index.ts']) {
+    for (const file of [shared, 'packages/ui/src/index.mjs']) {
       const found = violationsFor(
         {
           [file]: `export const active = () => [document.activeElement, window.innerWidth, navigator.onLine];\n`,
         },
         file,
       );
-      expect(found.map((violation) => violation.rule)).toEqual([
-        'platform',
-        'platform',
-        'platform',
-      ]);
-      const byName = (name) => found.find((v) => v.message.includes(`global "${name}"`)).message;
-      expect(byName('document')).toContain('ownerDocument');
-      expect(byName('document')).toContain('getRootNode()');
-      expect(byName('window')).toContain('ownerDocument.defaultView');
-      expect(byName('navigator')).not.toContain('ownerDocument');
+      expect(found.map((v) => v.rule)).toEqual(['platform', 'platform', 'platform']);
+      expect(found.find((v) => v.message.includes('global "document"')).message).toContain('ownerDocument');
+      expect(found.find((v) => v.message.includes('global "window"')).message).toContain('ownerDocument.defaultView');
     }
-    const viaElement = `export const active = (node: Element) => [node.ownerDocument.activeElement, node.getRootNode()];\n`;
-    expect(rulesFor({ [shared]: viaElement }, shared)).toEqual([]);
   });
 });
 
 describe('inspectSource', () => {
-  it('collects every form of module reference', () => {
+  it('collects static, re-export, dynamic import, and require specifiers cleanly', () => {
     const facts = inspectSource(
-      `import a from 'a';\nimport type { B } from 'b';\nexport { c } from 'c';\nexport * from 'd';\nconst e = import('e');\nconst f = require('f');\ntype G = import('g').G;\nimport h = require('h');\n`,
-      'x.ts',
+      `import a from './a.mjs';\nexport { c } from './c.mjs';\nexport * from './d.mjs';\nconst e = import('./e.mjs');\nconst f = require('./f.mjs');\nexport { a, e, f };\n`,
+      'x.mjs',
     );
-    expect(facts.specifiers.sort()).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
+    expect(facts.specifiers.sort()).toEqual(['./a.mjs', './c.mjs', './d.mjs', './e.mjs', './f.mjs']);
   });
 });

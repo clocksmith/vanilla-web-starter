@@ -1,7 +1,7 @@
-// Browser smoke check for the built app in example/dist/web. It knows nothing about any one app.
+// Browser smoke check for the app in example/. It knows nothing about any one app.
 //
 // For a phone (390x844) and a desktop (1440x900) viewport it:
-//   1. loads the built app from a local static server, with storage cleared,
+//   1. loads the app from a local static server serving native ES modules, with storage cleared,
 //   2. fails on console errors, uncaught exceptions, failed requests, HTTP errors and any request
 //      that leaves the local server,
 //   3. fails when the page is wider than the viewport (horizontal overflow),
@@ -39,37 +39,21 @@
 // Throw from the function to fail the check. Errors the page reports while the function runs are
 // collected and fail the check afterwards, as in step 2.
 //
-// Which browser: Playwright's Chromium when a `playwright` or `playwright-core` package resolves
-// or one sits in Playwright's cache folder, then CHROME_BIN, then an installed Chrome or Chromium.
+// Which browser: Playwright's cache folder, then CHROME_BIN, then an installed Chrome or Chromium.
 // With no browser the check is skipped with one "SKIPPED:" line and exit code 0, unless
 // CHROME_REQUIRED=1 makes that a failure (CI sets it). SMOKE_OPTIONAL=1 always allows the skip.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { createServer } from 'node:http';
-import { createRequire } from 'node:module';
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { extname, join, resolve, sep } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { startStaticServer } from './serve.mjs';
+import { pageHelpers } from './smoke_browser_helpers.mjs';
 
-const MIME_TYPES = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.ico': 'image/x-icon',
-  '.woff2': 'font/woff2',
-  '.wasm': 'application/wasm',
-  '.txt': 'text/plain; charset=utf-8',
-  '.webmanifest': 'application/manifest+json',
-};
+export { pageHelpers, startStaticServer };
 
 const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..');
-const DIST_DIR = join(REPO_ROOT, 'example', 'dist', 'web');
+const EXAMPLE_ENTRY = join(REPO_ROOT, 'example', 'index.html');
 const APP_SMOKE_FILE = join(REPO_ROOT, 'example', 'test', 'smoke.mjs');
 
 export const VIEWPORTS = [
@@ -139,30 +123,13 @@ export function chromiumInPlaywrightCache(cacheDir) {
   return null;
 }
 
-async function chromiumFromPlaywrightPackage(resolveFrom) {
-  for (const from of resolveFrom) {
-    const require = createRequire(join(from, 'package.json'));
-    for (const name of ['playwright', 'playwright-core']) {
-      try {
-        const loaded = await import(pathToFileURL(require.resolve(name)).href);
-        const path = (loaded.chromium ?? loaded.default?.chromium)?.executablePath();
-        if (path && existsSync(path)) return path;
-      } catch {
-        // Not installed here, or installed without a downloaded browser: try the next place.
-      }
-    }
-  }
-  return null;
-}
-
 /**
  * Returns { path, source } for the browser to use, or null.
- * Order: Playwright package, Playwright cache folder, CHROME_BIN, installed browsers.
+ * Order: Playwright cache folder, CHROME_BIN, installed browsers, PATH.
  */
 export async function findBrowser({
   env = process.env,
   home = homedir(),
-  resolveFrom = [REPO_ROOT, join(REPO_ROOT, 'example')],
   installed = [
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     '/Applications/Chromium.app/Contents/MacOS/Chromium',
@@ -172,9 +139,6 @@ export async function findBrowser({
     '/usr/bin/chromium-browser',
   ],
 } = {}) {
-  const fromPackage = await chromiumFromPlaywrightPackage(resolveFrom);
-  if (fromPackage) return { path: fromPackage, source: 'Playwright package' };
-
   const caches = [
     env.PLAYWRIGHT_BROWSERS_PATH && env.PLAYWRIGHT_BROWSERS_PATH !== '0'
       ? env.PLAYWRIGHT_BROWSERS_PATH
@@ -204,35 +168,7 @@ export async function findBrowser({
 }
 
 // ---------------------------------------------------------------------------------------------
-// Static server, browser process and the DevTools connection
-
-function startStaticServer(rootDir) {
-  const rootPrefix = rootDir.endsWith(sep) ? rootDir : rootDir + sep;
-  return new Promise((resolvePromise, reject) => {
-    const server = createServer((req, res) => {
-      let reqPath;
-      try {
-        reqPath = decodeURIComponent((req.url ?? '/').split('?')[0]);
-      } catch {
-        reqPath = '/';
-      }
-      const rel = reqPath.endsWith('/') ? `${reqPath}index.html` : reqPath;
-      const full = resolve(rootDir, rel.replace(/^\/+/, ''));
-      if (!full.startsWith(rootPrefix) || !existsSync(full) || !statSync(full).isFile()) {
-        res.writeHead(404);
-        res.end('Not found');
-        return;
-      }
-      const type = MIME_TYPES[extname(full)] ?? 'application/octet-stream';
-      res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' });
-      res.end(readFileSync(full));
-    });
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      resolvePromise({ server, url: `http://127.0.0.1:${server.address().port}` });
-    });
-  });
-}
+// Browser process and the DevTools connection
 
 function launchChrome(executable, userDataDir) {
   return new Promise((resolvePromise, reject) => {
@@ -364,249 +300,6 @@ const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------------------------------------------------------------------------------------------
 // Code that runs inside the page
-
-/**
- * Installed in every page as window.__starterSmoke. It must stay self-contained: it is sent to
- * the browser as text, so it cannot use anything declared outside its own body.
- */
-export function pageHelpers() {
-  const norm = (text) => (text ?? '').replace(/\s+/g, ' ').trim();
-
-  const isVisible = (el) => {
-    if (!el.isConnected || el.getClientRects().length === 0) return false;
-    if (typeof el.checkVisibility === 'function')
-      return el.checkVisibility({ visibilityProperty: true, contentVisibilityAuto: true });
-    return getComputedStyle(el).visibility !== 'hidden';
-  };
-
-  const describe = (el) => {
-    const tag = el.tagName.toLowerCase();
-    const id = el.id ? `#${el.id}` : '';
-    const role = roleOf(el);
-    const name = norm(nameOf(el)).slice(0, 60);
-    return `<${tag}${id}>${role ? ` role=${role}` : ''}${name ? ` "${name}"` : ''}`;
-  };
-
-  const INPUT_ROLES = {
-    button: 'button',
-    submit: 'button',
-    reset: 'button',
-    image: 'button',
-    checkbox: 'checkbox',
-    radio: 'radio',
-    range: 'slider',
-    number: 'spinbutton',
-    search: 'searchbox',
-  };
-  const TAG_ROLES = {
-    button: 'button',
-    summary: 'button',
-    textarea: 'textbox',
-    option: 'option',
-    h1: 'heading',
-    h2: 'heading',
-    h3: 'heading',
-    h4: 'heading',
-    h5: 'heading',
-    h6: 'heading',
-    ul: 'list',
-    ol: 'list',
-    li: 'listitem',
-    nav: 'navigation',
-    main: 'main',
-    header: 'banner',
-    footer: 'contentinfo',
-    aside: 'complementary',
-    form: 'form',
-    section: 'region',
-    article: 'article',
-    dialog: 'dialog',
-    table: 'table',
-    tr: 'row',
-    td: 'cell',
-    th: 'columnheader',
-    progress: 'progressbar',
-    output: 'status',
-    fieldset: 'group',
-    hr: 'separator',
-    p: 'paragraph',
-  };
-
-  function roleOf(el) {
-    const explicit = norm(el.getAttribute('role')).split(' ')[0];
-    if (explicit) return explicit;
-    const tag = el.tagName.toLowerCase();
-    if (tag === 'a' || tag === 'area') return el.hasAttribute('href') ? 'link' : null;
-    if (tag === 'img') return el.getAttribute('alt') === '' ? 'presentation' : 'img';
-    if (tag === 'select') return el.multiple || el.size > 1 ? 'listbox' : 'combobox';
-    if (tag === 'input') {
-      const type = (el.getAttribute('type') ?? 'text').toLowerCase();
-      if (type === 'hidden') return null;
-      if (INPUT_ROLES[type]) return INPUT_ROLES[type];
-      return el.hasAttribute('list') ? 'combobox' : 'textbox';
-    }
-    return TAG_ROLES[tag] ?? null;
-  }
-
-  function nameOf(el) {
-    const labelledBy = norm(el.getAttribute('aria-labelledby'));
-    if (labelledBy) {
-      const text = labelledBy
-        .split(' ')
-        .map((id) => norm(el.ownerDocument.getElementById(id)?.textContent))
-        .filter(Boolean)
-        .join(' ');
-      if (text) return text;
-    }
-    const ariaLabel = norm(el.getAttribute('aria-label'));
-    if (ariaLabel) return ariaLabel;
-    const tag = el.tagName.toLowerCase();
-    if (tag === 'input' || tag === 'select' || tag === 'textarea') {
-      const labels = [...(el.labels ?? [])].map((label) => norm(label.textContent)).filter(Boolean);
-      if (labels.length > 0) return labels.join(' ');
-      const type = (el.getAttribute('type') ?? '').toLowerCase();
-      if (['button', 'submit', 'reset'].includes(type) && el.value) return norm(el.value);
-      return norm(
-        el.getAttribute('alt') ?? el.getAttribute('placeholder') ?? el.getAttribute('title'),
-      );
-    }
-    if (tag === 'img') return norm(el.getAttribute('alt') ?? el.getAttribute('title'));
-    if (tag === 'fieldset') {
-      const legend = norm(el.querySelector('legend')?.textContent);
-      if (legend) return legend;
-    }
-    if (tag === 'table') {
-      const caption = norm(el.querySelector('caption')?.textContent);
-      if (caption) return caption;
-    }
-    return norm(el.textContent) || norm(el.getAttribute('title'));
-  }
-
-  /** target: a CSS selector string, or { role, name?, exact?, nameSource?, nameFlags? }. */
-  function findAll(target) {
-    if (typeof target === 'string') return [...document.querySelectorAll(target)].filter(isVisible);
-    const matchName = (el) => {
-      if (target.nameSource !== undefined)
-        return new RegExp(target.nameSource, target.nameFlags).test(nameOf(el));
-      if (target.name === undefined) return true;
-      const wanted = norm(target.name);
-      return target.exact === false ? nameOf(el).includes(wanted) : nameOf(el) === wanted;
-    };
-    return [...document.querySelectorAll('*')].filter(
-      (el) => roleOf(el) === target.role && isVisible(el) && matchName(el),
-    );
-  }
-
-  /** Where to click the first match, or why it cannot be clicked yet. */
-  function locate(target) {
-    const el = findAll(target)[0];
-    if (!el) return { found: false };
-    el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-    const rect = el.getBoundingClientRect();
-    const x = rect.left + rect.width / 2;
-    const y = rect.top + rect.height / 2;
-    const hit = document.elementFromPoint(x, y);
-    const blocked =
-      el.matches(':disabled') || el.getAttribute('aria-disabled') === 'true'
-        ? 'it is disabled'
-        : !hit
-          ? 'its centre is outside the viewport'
-          : el.contains(hit) || hit.contains(el)
-            ? null
-            : `it is covered by ${describe(hit)}`;
-    return { found: true, x, y, blocked, description: describe(el) };
-  }
-
-  function focus(target) {
-    const el = findAll(target)[0];
-    if (!el) return { found: false };
-    el.focus();
-    return { found: true, focused: deepActive() === el, description: describe(el) };
-  }
-
-  function deepActive() {
-    let active = document.activeElement;
-    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
-    return active && active !== document.body && active !== document.documentElement
-      ? active
-      : null;
-  }
-
-  // Tab order. Radio buttons that share a name are one stop, as in the browser.
-  const ids = new WeakMap();
-  let nextId = 1;
-  const stopId = (el) => {
-    if (el.tagName === 'INPUT' && el.type === 'radio' && el.name) return `radio:${el.name}`;
-    if (!ids.has(el)) ids.set(el, `stop:${nextId++}`);
-    return ids.get(el);
-  };
-
-  /** Visible elements a person should be able to reach with Tab, in document order. */
-  function tabStops() {
-    const modals = [...document.querySelectorAll('dialog[open], [aria-modal="true"]')].filter(
-      (el) => isVisible(el) && (el.tagName !== 'DIALOG' || el.matches(':modal')),
-    );
-    const scope = modals.at(-1) ?? document;
-    const seen = new Set();
-    const stops = [];
-    for (const el of scope.querySelectorAll(
-      'a[href], button, input:not([type="hidden"]), select, textarea, [tabindex]',
-    )) {
-      if (el.tabIndex < 0 || el.matches(':disabled') || el.closest('[inert]') || !isVisible(el))
-        continue;
-      const id = stopId(el);
-      if (seen.has(id)) continue;
-      seen.add(id);
-      stops.push({ id, description: describe(el) });
-    }
-    return stops;
-  }
-
-  function activeStop() {
-    const el = deepActive();
-    return el ? { id: stopId(el), description: describe(el) } : null;
-  }
-
-  function overflow(viewportWidth) {
-    const pageWidth = document.documentElement.scrollWidth;
-    if (pageWidth <= viewportWidth) return null;
-    const widest = [...document.body.querySelectorAll('*')]
-      .filter((el) => isVisible(el) && el.getBoundingClientRect().right > viewportWidth + 0.5)
-      .slice(-3)
-      .map((el) => `${describe(el)} ends at ${Math.round(el.getBoundingClientRect().right)}px`);
-    return { pageWidth, widest };
-  }
-
-  const hasContent = () =>
-    norm(document.body?.innerText ?? document.body?.textContent).length > 0 ||
-    Boolean(document.body?.querySelector('canvas, svg, img, video, input, button'));
-
-  const editable = () => {
-    const el = deepActive();
-    if (!el) return null;
-    const isField =
-      el.isContentEditable ||
-      el.tagName === 'TEXTAREA' ||
-      (el.tagName === 'INPUT' &&
-        ['textbox', 'searchbox', 'spinbutton', 'combobox'].includes(roleOf(el)) &&
-        !el.readOnly);
-    return { isField: Boolean(isField) && !el.matches(':disabled'), description: describe(el) };
-  };
-
-  return {
-    roleOf,
-    nameOf,
-    findAll,
-    locate,
-    focus,
-    tabStops,
-    activeStop,
-    overflow,
-    hasContent,
-    editable,
-    describe,
-  };
-}
 
 const HELPERS_SOURCE = `Object.defineProperty(window, '__starterSmoke', { value: (${pageHelpers.toString()})(), configurable: true });`;
 
@@ -987,7 +680,7 @@ async function checkViewport(cdp, baseUrl, viewport, appSmoke, contentTimeout) {
       await appSmoke(counted, { viewport });
       if (actions === 0 && process.env.SMOKE_ALLOW_PASSIVE !== '1')
         throw new Error(
-          'example/test/smoke.mjs never clicked, pressed a key or typed. Drive each thing a person can do in the app at least once and check what the page shows afterwards; unit tests in jsdom do not show focus, layout or timing faults. (Set SMOKE_ALLOW_PASSIVE=1 for an app with nothing to operate.)',
+          'example/test/smoke.mjs never clicked, pressed a key or typed. Drive each thing a person can do in the app at least once and check what the page shows afterwards. (Set SMOKE_ALLOW_PASSIVE=1 for an app with nothing to operate.)',
         );
       await opened.page.expectNoOverflow('the screen the app steps ended on');
     });
@@ -1007,27 +700,32 @@ export async function loadAppSmoke(file) {
 }
 
 /**
- * Runs every check against one built site with an already started browser.
+ * Runs every check against one static root (optionally at `entryPath`) with an already started browser.
  * Returns one summary line per viewport; throws on the first failure.
  */
 export async function smokeSite(
   cdp,
   {
-    distDir = DIST_DIR,
+    distDir = REPO_ROOT,
+    entryPath = '/',
     appSmoke = null,
     viewports = VIEWPORTS,
     contentTimeout = DEFAULT_TIMEOUT_MS,
   },
 ) {
-  if (!existsSync(join(distDir, 'index.html')))
-    throw new Error(
-      `Missing built web output at ${distDir}. Run "npm run build --workspace example" first.`,
-    );
+  const cleanEntry = entryPath.startsWith('/') ? entryPath : `/${entryPath}`;
+  const htmlFile =
+    cleanEntry === '/'
+      ? join(distDir, 'index.html')
+      : join(distDir, cleanEntry.replace(/^\/+|\/+$/g, ''), 'index.html');
+  if (!existsSync(htmlFile))
+    throw new Error(`Missing HTML entry at ${htmlFile}.`);
   const { server, url } = await startStaticServer(resolve(distDir));
+  const targetUrl = cleanEntry === '/' ? url : `${url}${cleanEntry.endsWith('/') ? cleanEntry : `${cleanEntry}/`}`;
   try {
     const lines = [];
     for (const viewport of viewports) {
-      const notes = await checkViewport(cdp, url, viewport, appSmoke, contentTimeout);
+      const notes = await checkViewport(cdp, targetUrl, viewport, appSmoke, contentTimeout);
       lines.push(`${viewportLabel(viewport)}: ${notes.join('; ')}`);
     }
     return lines;
@@ -1042,7 +740,7 @@ export async function browserOrSkip(what, env = process.env, find = findBrowser)
   const browser = await find({ env });
   if (browser) return browser;
   const missing =
-    'no Chromium or Chrome was found. Install one with "npx playwright install chromium" or point CHROME_BIN at a browser';
+    'no Chromium or Chrome was found. Install Chrome/Chromium or point CHROME_BIN at a browser executable';
   if (env.SMOKE_OPTIONAL !== '1' && env.CHROME_REQUIRED === '1')
     throw new Error(`${what} cannot run: ${missing}. (CHROME_REQUIRED=1 makes this a failure.)`);
   console.log(`SKIPPED: ${what} did not run because ${missing}.`);
@@ -1050,10 +748,8 @@ export async function browserOrSkip(what, env = process.env, find = findBrowser)
 }
 
 async function main() {
-  if (!existsSync(join(DIST_DIR, 'index.html')))
-    throw new Error(
-      `Missing built web output at ${DIST_DIR}. Run "npm run build --workspace example" first.`,
-    );
+  if (!existsSync(EXAMPLE_ENTRY))
+    throw new Error(`Missing HTML entry at ${EXAMPLE_ENTRY}.`);
   const appSmoke = await loadAppSmoke(APP_SMOKE_FILE);
   if (!appSmoke && process.env.SMOKE_ALLOW_PASSIVE !== '1')
     throw new Error(
@@ -1064,7 +760,7 @@ async function main() {
   console.log(`Browser: ${browser.path} (${browser.source})`);
   const { cdp, close } = await launchBrowser(browser.path);
   try {
-    const lines = await smokeSite(cdp, { appSmoke });
+    const lines = await smokeSite(cdp, { distDir: REPO_ROOT, entryPath: '/example/', appSmoke });
     for (const line of lines) console.log(`  ${line}`);
     console.log(
       appSmoke

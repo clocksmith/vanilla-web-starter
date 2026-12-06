@@ -1,0 +1,93 @@
+import { AppFailure } from '../../../../../packages/core/src/index.mjs';
+import { completeTask } from '../domain/task.mjs';
+
+const accountKey = (identity) =>
+  JSON.stringify([identity.accountId, identity.tenantId ?? null]);
+const delay = (ms) => new Promise      ((resolve) => setTimeout(resolve, ms));
+
+/** Synthetic server state survives account replacement, like a remote service. */
+export class MemoryTaskServer {
+           latencyMs;
+  completionRequests = 0;
+           #accounts = new Map                           ();
+           #results = new Map                      ();
+           #nextCompletion = new Map                            ();
+
+  constructor(options                         = {}) {
+    this.latencyMs = options.latencyMs ?? 300;
+  }
+
+  /** Arms one failure for the next completion by this account only. */
+  simulateNextCompletion(identity, behavior) {
+    this.#nextCompletion.set(accountKey(identity), behavior);
+  }
+
+  /** Arrow property so it can be passed around as a factory. */
+           forAccount = (identity) => {
+    const account = accountKey(identity);
+    const tasks = () => this.#tasks(identity);
+    return {
+      list: async () => {
+        const snapshot = [...tasks().values()];
+        await delay(this.latencyMs);
+        return snapshot;
+      },
+      read: async (id) => {
+        const task = tasks().get(id);
+        await delay(this.latencyMs);
+        if (!task) throw new AppFailure('validation');
+        return task;
+      },
+      complete: async (id, { note, etag, operationId }) => {
+        this.completionRequests++;
+        const resultKey = JSON.stringify([account, operationId]);
+        const cached = this.#results.get(resultKey);
+        if (cached) {
+          await delay(this.latencyMs);
+          if (cached.id !== id || cached.note !== note || cached.etag !== etag) {
+            throw new AppFailure('validation');
+          }
+          return cached.task;
+        }
+        const behavior = this.#nextCompletion.get(account) ?? 'succeed';
+        this.#nextCompletion.delete(account);
+        await delay(this.latencyMs);
+        if (behavior === 'reject') throw new AppFailure('validation');
+        const task = tasks().get(id);
+        if (!task) throw new AppFailure('validation');
+        if (task.versionToken !== etag) throw new AppFailure('conflict');
+        if (task.completed || note.trim() === '') throw new AppFailure('validation');
+        const result = completeTask(task, note, {
+          revision: task.revision + 1,
+          versionToken: `"task-${id}-${task.revision + 1}"`,
+        });
+        tasks().set(id, result);
+        this.#results.set(resultKey, { id, note, etag, task: result });
+        // The write happened; only the reply is lost.
+        if (behavior === 'loseResponse') throw new AppFailure('unavailable');
+        return result;
+      },
+    };
+  };
+
+  #tasks(identity) {
+    const key = accountKey(identity);
+    let tasks = this.#accounts.get(key);
+    if (!tasks) {
+      const seed = (id, title, revision) => ({
+        id,
+        title: `${identity.accountId}: ${title}`,
+        revision,
+        versionToken: `"task-${id}-${revision}"`,
+        completed: false,
+        note: '',
+      });
+      tasks = new Map([
+        ['1', seed('1', 'Plan the first release', 7)],
+        ['2', seed('2', 'Review the checklist', 1)],
+      ]);
+      this.#accounts.set(key, tasks);
+    }
+    return tasks;
+  }
+}
