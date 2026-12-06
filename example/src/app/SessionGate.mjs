@@ -18,29 +18,58 @@ export function createSessionGate(
   views,
 ) {
   const slot = createSlot();
-  let activeKey                = null;
-  let activeScope               = null;
+  let activeKey = null;
+  let activeFailure = null;
+  let activeScope = null;
+
+  const clearSlot = () => {
+    setChildren(slot);
+  };
 
   const update = (state) => {
     if (scope.disposed) return;
     const nextKey = branchKey(state);
-    if (nextKey === activeKey) return;
-    activeScope?.dispose();
-    activeScope = scope.child();
-    activeKey = nextKey;
+    const nextFailure = state.status === 'failed' ? (state.failure ?? null) : null;
+    if (nextKey === activeKey && (state.status !== 'failed' || Object.is(nextFailure, activeFailure))) return;
 
-    const session = state.session;
-    let content;
-    if (state.status === 'ready' && session?.isActive) {
-      content = views.ready(session, activeScope);
-    } else if (state.status === 'signedOut' || state.status === 'closed') {
-      content = views.signedOut(activeScope);
-    } else if (state.status === 'failed' && state.failure) {
-      content = views.failure(state.failure, activeScope);
-    } else {
-      content = views.transitioning(activeScope);
+    const priorScope = activeScope;
+    activeScope = null;
+    activeKey = null;
+    activeFailure = null;
+    clearSlot();
+    priorScope?.dispose();
+
+    const nextScope = scope.child();
+    try {
+      const session = state.session;
+      let content;
+      if (state.status === 'ready' && session?.isActive) {
+        content = views.ready(session, nextScope);
+      } else if (state.status === 'signedOut' || state.status === 'closed') {
+        content = views.signedOut(nextScope);
+      } else if (state.status === 'failed' && state.failure) {
+        content = views.failure(state.failure, nextScope);
+      } else {
+        content = views.transitioning(nextScope);
+      }
+      if (nextScope.disposed) {
+        clearSlot();
+        return;
+      }
+      setChildren(slot, content);
+      activeScope = nextScope;
+      activeKey = nextKey;
+      activeFailure = nextFailure;
+    } catch (error) {
+      try {
+        nextScope.dispose();
+      } catch {
+        // Preserve view failure while ensuring partial scope resources are released.
+      } finally {
+        clearSlot();
+      }
+      throw error;
     }
-    setChildren(slot, content);
   };
 
   update(initialState);

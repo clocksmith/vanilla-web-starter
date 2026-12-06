@@ -323,15 +323,28 @@ export function createEmitter          () {
   };
 }
 
+const activeMounts = new WeakMap();
+
 /**
- * Mounts an imperative view into `container`. Disposing the returned handle tears down the root
- * scope (and all nested scopes, listeners, and subscriptions) and clears `container` even if a disposer throws.
+ * Mounts an imperative view into `container`. Remounting onto the same container disposes any
+ * prior mount first, and disposing the returned handle clears `container` even if a disposer throws.
  */
 export function mount(container, build) {
+  const previous = activeMounts.get(container);
+  if (previous) previous.unmount();
+
   const scope = createScope();
   try {
     const rootNode = build(scope);
-    container.replaceChildren(rootNode);
+    if (scope.disposed) {
+      container.replaceChildren();
+      return { unmount() {} };
+    }
+    if (rootNode === null || rootNode === undefined) {
+      container.replaceChildren();
+    } else {
+      container.replaceChildren(rootNode);
+    }
   } catch (error) {
     try {
       scope.dispose();
@@ -342,13 +355,21 @@ export function mount(container, build) {
     }
     throw error;
   }
-  return {
+
+  let unmounted = false;
+  const handle = {
     unmount() {
+      if (unmounted) return;
+      unmounted = true;
+      const ownsContainer = activeMounts.get(container) === handle;
+      if (ownsContainer) activeMounts.delete(container);
       try {
         scope.dispose();
       } finally {
-        container.replaceChildren();
+        if (ownsContainer) container.replaceChildren();
       }
     },
   };
+  activeMounts.set(container, handle);
+  return handle;
 }

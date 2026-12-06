@@ -242,6 +242,33 @@ describe('@vanilla-web-starter/dom (pure imperative)', () => {
     expect(container.textContent).toBe('hello');
     unmount();
     expect(container.isConnected).toBe(false);
+
+    // Remounting onto the same container disposes the prior scope and isolates old unmount().
+    const host2 = document.createElement('div');
+    const disposedFirst = vi.fn();
+    const first = mount(host2, (scope) => {
+      scope.onCleanup(disposedFirst);
+      return el('p', null, 'first');
+    });
+    const second = mount(host2, () => el('p', null, 'second'));
+    expect(disposedFirst).toHaveBeenCalledTimes(1);
+    expect(host2.textContent).toBe('second');
+    first.unmount();
+    expect(host2.textContent).toBe('second');
+    second.unmount();
+    expect(host2.childNodes.length).toBe(0);
+
+    // Synchronous self-disposal and null/undefined returns leave container empty.
+    const emptySelf = mount(host2, (scope) => {
+      scope.dispose();
+      return el('p', null, 'stale');
+    });
+    expect(host2.childNodes.length).toBe(0);
+    emptySelf.unmount();
+
+    const emptyNull = mount(host2, () => undefined);
+    expect(host2.childNodes.length).toBe(0);
+    emptyNull.unmount();
   });
 
   it('keeps unchanged child nodes attached and preserves focus in setChildren', () => {

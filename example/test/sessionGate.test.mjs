@@ -1,7 +1,7 @@
 import { SessionCoordinator } from '../../packages/core/src/index.mjs';
-import { el } from '../../packages/dom/src/index.mjs';
+import { createScope, el } from '../../packages/dom/src/index.mjs';
 import { cleanup, render } from '../../packages/dom/src/testing.mjs';
-import { afterEach, describe, expect, it, screen, userEvent } from '../../tool/browser_test_lib.mjs';
+import { afterEach, describe, expect, it, screen, userEvent, vi } from '../../tool/browser_test_lib.mjs';
 import { createSessionGate } from '../src/app/SessionGate.mjs';
 
 afterEach(cleanup);
@@ -74,5 +74,48 @@ describe('SessionGate', () => {
     expect(screen.getByText('failed: unexpected')).toBeTruthy();
     expect(screen.queryByText(/account/)).toBeNull();
     await coordinator.dispose().catch(() => {});
+  });
+
+  it('clears prior private DOM on view throw and re-renders consecutive failures of the same kind', () => {
+    const scope = createScope();
+    const root = document.body.appendChild(document.createElement('div'));
+    const cleanedB = vi.fn();
+    let throwOnB = true;
+    const gate = createSessionGate(
+      scope,
+      { status: 'ready', session: { isActive: true, key: { id: 'sess-A' } } },
+      {
+        signedOut: () => el('p', null, 'signed out'),
+        transitioning: () => el('p', null, 'switching'),
+        failure: (failure) => el('p', null, `failure:${failure.kind}:${failure.message}`),
+        ready: (session, childScope) => {
+          if (session.key.id === 'sess-B') {
+            childScope.onCleanup(cleanedB);
+            if (throwOnB) throw new Error('render boom');
+          }
+          return el('p', null, `view:${session.key.id}`);
+        },
+      },
+    );
+    root.appendChild(gate.element);
+    expect(root.textContent).toBe('view:sess-A');
+
+    expect(() =>
+      gate.update({ status: 'ready', session: { isActive: true, key: { id: 'sess-B' } } }),
+    ).toThrow('render boom');
+    expect(cleanedB).toHaveBeenCalledTimes(1);
+    expect(root.textContent).toBe('');
+
+    throwOnB = false;
+    gate.update({ status: 'ready', session: { isActive: true, key: { id: 'sess-B' } } });
+    expect(root.textContent).toBe('view:sess-B');
+
+    gate.update({ status: 'failed', failure: { kind: 'unexpected', message: 'first' } });
+    expect(root.textContent).toBe('failure:unexpected:first');
+    gate.update({ status: 'failed', failure: { kind: 'unexpected', message: 'second' } });
+    expect(root.textContent).toBe('failure:unexpected:second');
+
+    root.remove();
+    scope.dispose();
   });
 });
