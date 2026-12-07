@@ -7,17 +7,27 @@ import {
 } from '../../dom/src/index.mjs';
 import { ContentArea } from './theme.mjs';
 
-/** Ordinary page structure. Feature code supplies content, never layout values. */
-export function PageSurface({
-  title,
-  children,
-}
-
- ) {
+/**
+ * Ordinary page structure. Feature code supplies content, never layout values.
+ *
+ * When a page replaces another, the control that was pressed is gone and the browser drops focus
+ * to the document. The new page's title then takes focus, so a keyboard user continues from the
+ * top of the page and a screen reader announces where they are. Focus that is still on a
+ * surviving element is left alone, and so is a first load, before the person has used the page.
+ */
+export function PageSurface({ title, children }) {
+  const heading = el('h1', { className: 'ui-page-title', tabIndex: -1 }, title);
+  queueMicrotask(() => {
+    if (!heading.isConnected) return;
+    const page = heading.ownerDocument;
+    const used = page.defaultView?.navigator.userActivation?.hasBeenActive ?? false;
+    const lost = page.activeElement === null || page.activeElement === page.body;
+    if (used && lost) heading.focus();
+  });
   return el(
     'div',
     { className: 'ui-page' },
-    el('header', { className: 'ui-page-bar' }, el('h1', { className: 'ui-page-title' }, title)),
+    el('header', { className: 'ui-page-bar' }, heading),
     el('main', null, ContentArea({ children: Section({ children }) })),
   );
 }

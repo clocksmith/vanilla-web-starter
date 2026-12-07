@@ -302,6 +302,9 @@ describe('createSelectableList', () => {
     expect(before[1] .getAttribute('aria-current')).toBe('true');
     expect(within(root).getAllByRole('button')).toEqual(before);
     expect(list.get('missing')).toBeUndefined();
+
+    list.get('b').setItem({ key: 'b', label: 'Beta', marker: '2 new', ariaLabel: 'Beta, 2 new' });
+    expect(within(root).getByRole('button', { name: 'Beta, 2 new' })).toBe(before[1]);
   });
 
   it('adds no nodes or listeners over repeated updates', () => {

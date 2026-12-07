@@ -215,6 +215,51 @@ describe('@vanilla-web-starter/dom (pure imperative)', () => {
     expect(disposed.sort()).toEqual(['a', 'b', 'c']);
   });
 
+  it('preserves focus and text selection when a focused row itself moves in keyedList', () => {
+    for (const disableMoveBefore of [false, true]) {
+      const ul = document.body.appendChild(el('ul'));
+      if (disableMoveBefore) {
+        Object.defineProperty(ul, 'moveBefore', { value: undefined, configurable: true });
+      }
+      const list = keyedList(
+        ul,
+        (item) => item.id,
+        (item) => {
+          const input = el('input', { type: 'text', value: item.text });
+          return {
+            element: el('li', null, input),
+            update(next) {
+              setInputValue(input, next.text);
+            },
+          };
+        },
+      );
+
+      list.update([
+        { id: 'a', text: 'Alpha' },
+        { id: 'b', text: 'Beta' },
+        { id: 'c', text: 'Gamma' },
+      ]);
+      const inputA = ul.children[0].querySelector('input');
+      inputA.focus();
+      inputA.setSelectionRange(1, 4);
+      expect(document.activeElement).toBe(inputA);
+
+      // Rotate ['a', 'b', 'c'] -> ['b', 'c', 'a']: 'a' is the node that moves.
+      list.update([
+        { id: 'b', text: 'Beta' },
+        { id: 'c', text: 'Gamma' },
+        { id: 'a', text: 'Alpha' },
+      ]);
+      expect(ul.children[2].querySelector('input')).toBe(inputA);
+      expect(document.activeElement).toBe(inputA);
+      expect(inputA.selectionStart).toBe(1);
+      expect(inputA.selectionEnd).toBe(4);
+      list.dispose();
+      ul.remove();
+    }
+  });
+
   it('preserves caret position when updating a focused input via setInputValue', () => {
     const input = document.body.appendChild(el('input', { type: 'text', value: 'hello world' }));
     input.focus();

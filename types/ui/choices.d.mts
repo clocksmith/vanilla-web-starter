@@ -38,6 +38,8 @@ export type SelectableItem = {
     readonly detail?: string | undefined;
     /** A short state such as "unread". Shown as a badge and appended to the accessible name. */
     readonly marker?: string | undefined;
+    /** Optional accessible name override when the default `label` / `label marker` does not fit. */
+    readonly ariaLabel?: string | undefined;
 };
 export type SelectableListProps = {
     readonly label: string;

@@ -20,7 +20,7 @@ quick_steps=(
   'syntax|node tool/check_syntax.mjs'
   'boundaries|node tool/check_boundaries.mjs'
   'declaration mirror|node tool/check_types.mjs'
-  'unit tests|node --test packages/core/test/*.test.mjs example/test/taskRepository.test.mjs tool/test/check_boundaries.test.mjs tool/test/check_types.test.mjs tool/test/smoke_browser_node.test.mjs tool/test/vendor_dom.test.mjs'
+  'unit tests|node tool/test_node.mjs'
 )
 full_only_steps=(
   'browser tests|node tool/test_browser.mjs'

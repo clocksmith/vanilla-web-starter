@@ -368,14 +368,52 @@ export function keyedList                                        (
         }
         nextRows[i] = row;
       }
+      const doc = container.ownerDocument;
+      const focused =
+        doc?.activeElement instanceof HTMLElement && container.contains(doc.activeElement)
+          ? doc.activeElement
+          : null;
+      let selStart = null;
+      let selEnd = null;
+      let selDir = null;
+      if (focused && (focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement)) {
+        try {
+          selStart = focused.selectionStart;
+          selEnd = focused.selectionEnd;
+          selDir = focused.selectionDirection;
+        } catch {
+          /* Selection is unsupported on non-text input types. */
+        }
+      }
+
       const lis = new Set(computeLis(oldIndices));
-      let anchor                 = null;
+      const canMoveBefore = typeof container.moveBefore === 'function';
+      let anchor = null;
       for (let i = nextRows.length - 1; i >= 0; i -= 1) {
-        const row = nextRows[i] ;
+        const row = nextRows[i];
         if ((oldIndices[i] ?? -1) < 0 || !lis.has(i)) {
-          container.insertBefore(row.element, anchor);
+          if (canMoveBefore && row.element.parentNode === container) {
+            container.moveBefore(row.element, anchor);
+          } else {
+            container.insertBefore(row.element, anchor);
+          }
         }
         anchor = row.element;
+      }
+
+      // Fallback when a browser lacks moveBefore and insertBefore dropped focus on a moved row.
+      if (focused && container.contains(focused) && doc.activeElement !== focused) {
+        focused.focus({ preventScroll: true });
+        if (
+          selStart !== null &&
+          (focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement)
+        ) {
+          try {
+            focused.setSelectionRange(selStart, selEnd ?? selStart, selDir ?? 'none');
+          } catch {
+            /* Ignore selection restore when unsupported by input type. */
+          }
+        }
       }
     },
     dispose() {

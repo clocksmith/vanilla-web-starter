@@ -24,11 +24,20 @@ export default async function smoke(page) {
   await page.focus(button('Use account A'));
   await page.press('Enter');
   await sees('A: Plan the first release');
+  const signedInFocus = await page.evaluate(() => document.activeElement?.tagName ?? 'NONE');
+  if (signedInFocus !== 'H1') {
+    throw new Error(`Expected focus on the new page heading after sign-in, got: ${signedInFocus}`);
+  }
   await page.expectNoOverflow('account A task list');
 
   // Open the first task, write a note, Tab to the Complete button and press Enter.
   await page.focus(button('A: Plan the first release'));
   await page.press('Space');
+  await sees('Task details');
+  const detailFocus = await page.evaluate(() => document.activeElement?.tagName ?? 'NONE');
+  if (detailFocus !== 'H1') {
+    throw new Error(`Expected focus on the task detail heading after opening a task, got: ${detailFocus}`);
+  }
   await page.focus('textarea');
   await page.expectNoOverflow('account A task detail');
   await page.type('Browser keyboard note');

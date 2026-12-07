@@ -164,4 +164,20 @@ describe('followAfterLoad', () => {
     expect(never.options.load).not.toHaveBeenCalled();
     expect(never.listeners.size).toBe(0);
   });
+
+  it('unsubscribes and reports onError when load throws synchronously', async () => {
+    const h = harness();
+    const onError = vi.fn();
+    followAfterLoad({
+      ...h.options,
+      load: () => {
+        throw new Error('sync boom');
+      },
+      onError,
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(h.listeners.size).toBe(0);
+  });
 });

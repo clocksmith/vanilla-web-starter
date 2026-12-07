@@ -94,11 +94,11 @@ export function createSelectableList(initial) {
         el('span', { className: 'ui-list-text' }, labelEl, detailEl),
         markerEl,
       );
-      const setItem = ({ label, detail, marker }) => {
+      const setItem = ({ label, detail, marker, ariaLabel }) => {
         setText(labelEl, label);
         setText(detailEl, detail ?? '');
         setText(markerEl, marker ?? '');
-        setAttr(button, 'aria-label', marker ? `${label} ${marker}` : label);
+        setAttr(button, 'aria-label', ariaLabel ?? (marker ? `${label} ${marker}` : label));
       };
       const update = ({ item, current }) => {
         setItem(item);

@@ -3,10 +3,13 @@ import { cleanup, render } from '../../dom/src/testing.mjs';
 import { afterEach, describe, expect, it, screen, userEvent, vi } from '../../../tool/browser_test_lib.mjs';
 import {
   ActionButton,
+  BodyCopy,
   createActionButton,
   createAsyncContent,
   createNoteInput,
   createNoticeHost,
+  PageSurface,
+  SecondaryAction,
   UiTheme,
 } from '../src/index.mjs';
 
@@ -146,5 +149,65 @@ describe('@vanilla-web-starter/ui (pure imperative)', () => {
       content: btn,
     });
     expect(document.activeElement).toBe(btn);
+  });
+
+  it('moves focus to the new PageSurface title when a replaced page drops the focused control', async () => {
+    const original = Object.getOwnPropertyDescriptor(window.navigator, 'userActivation');
+    const setActive = (hasBeenActive) =>
+      Object.defineProperty(window.navigator, 'userActivation', {
+        value: { hasBeenActive },
+        configurable: true,
+      });
+    try {
+      setActive(true);
+      const { container } = render(() =>
+        PageSurface({
+          title: 'Tasks',
+          children: SecondaryAction({ label: 'Open', onPress: () => {} }),
+        }),
+      );
+      screen.getByRole('button', { name: 'Open' }).focus();
+      container.replaceChildren(
+        PageSurface({
+          title: 'Task details',
+          children: BodyCopy({ children: 'One task' }),
+        }),
+      );
+      await Promise.resolve();
+      const heading = screen.getByRole('heading', { level: 1, name: 'Task details' });
+      expect(document.activeElement).toBe(heading);
+      expect(heading.tabIndex).toBe(-1);
+
+      // Leaves focus alone before user activation.
+      setActive(false);
+      document.body.focus();
+      container.replaceChildren(
+        PageSurface({
+          title: 'Fresh load',
+          children: BodyCopy({ children: 'Initial' }),
+        }),
+      );
+      await Promise.resolve();
+      expect(document.activeElement).not.toBe(
+        screen.getByRole('heading', { level: 1, name: 'Fresh load' }),
+      );
+
+      // Leaves focus alone when an element outside the replaced page keeps focus.
+      setActive(true);
+      const outside = document.body.appendChild(el('button', { type: 'button' }, 'Outside'));
+      outside.focus();
+      container.replaceChildren(
+        PageSurface({
+          title: 'Background update',
+          children: BodyCopy({ children: 'Quiet' }),
+        }),
+      );
+      await Promise.resolve();
+      expect(document.activeElement).toBe(outside);
+      outside.remove();
+    } finally {
+      if (original) Object.defineProperty(window.navigator, 'userActivation', original);
+      else delete window.navigator.userActivation;
+    }
   });
 });

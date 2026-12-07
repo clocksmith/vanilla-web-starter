@@ -1,42 +1,28 @@
 // Runs every DOM, UI, example, and page-helper test suite inside real headless Chromium.
 // No jsdom, vitest, or @testing-library dependencies required.
-import { readdirSync } from 'node:fs';
-import { join, relative, resolve, sep } from 'node:path';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { browserOrSkip, launchBrowser, startStaticServer } from './smoke_browser.mjs';
 
 const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..');
-const TEST_MODULES = [
-  'packages/dom/test/dom.test.mjs',
-  'packages/dom/test/binding.test.mjs',
-  'packages/ui/test/ui.test.mjs',
-  'packages/ui/test/controls.test.mjs',
-  'packages/ui/test/grid.test.mjs',
-  'example/test/sessionGate.test.mjs',
-  'example/test/composition.test.mjs',
-  'example/test/journey.test.mjs',
-  'tool/test/smoke_browser_page.test.mjs',
-];
+const TEST_DIRS = ['packages/dom/test', 'packages/ui/test', 'example/test', 'tool/test'];
+const NODE_TEST_IMPORT = /\bfrom\s+['"]node:test['"]/;
 
-function discoverMissingBrowserTests() {
-  const dirs = ['packages/dom/test', 'packages/ui/test', 'example/test', 'tool/test'];
-  const actual = new Set();
-  for (const dir of dirs) {
-    for (const name of readdirSync(join(REPO_ROOT, dir))) {
-      if (name.endsWith('.test.mjs')) {
-        const rel = join(dir, name).split(sep).join('/');
-        if (rel === 'example/test/taskRepository.test.mjs' || rel.startsWith('tool/test/') && rel !== 'tool/test/smoke_browser_page.test.mjs') {
-          continue;
-        }
-        actual.add(rel);
+function discoverBrowserTests() {
+  const files = [];
+  for (const dir of TEST_DIRS) {
+    const absDir = join(REPO_ROOT, dir);
+    if (!existsSync(absDir)) continue;
+    for (const name of readdirSync(absDir).sort()) {
+      if (!name.endsWith('.test.mjs')) continue;
+      const absPath = join(absDir, name);
+      if (!NODE_TEST_IMPORT.test(readFileSync(absPath, 'utf8'))) {
+        files.push(join(dir, name).split(sep).join('/'));
       }
     }
   }
-  for (const rel of actual) {
-    if (!TEST_MODULES.includes(rel)) {
-      throw new Error(`Browser test "${rel}" is not listed in tool/test_browser.mjs.`);
-    }
-  }
+  return files;
 }
 
 async function runFileInTab(cdp, baseUrl, relPath) {
@@ -96,7 +82,8 @@ async function runFileInTab(cdp, baseUrl, relPath) {
 }
 
 async function main() {
-  discoverMissingBrowserTests();
+  const testModules = discoverBrowserTests();
+  if (testModules.length === 0) throw new Error('No browser test files found.');
   const browser = await browserOrSkip('Browser unit tests');
   if (!browser) return;
 
@@ -110,7 +97,7 @@ async function main() {
   let passed = 0;
   const failures = [];
   try {
-    for (const rel of TEST_MODULES) {
+    for (const rel of testModules) {
       const res = await runFileInTab(cdp, url, rel);
       total += res.total;
       passed += res.passed;
@@ -131,7 +118,7 @@ async function main() {
     for (const msg of failures) console.error(`\n${msg}`);
     throw new Error(`${failures.length} browser test(s) failed out of ${total}.`);
   }
-  console.log(`Browser tests passed: ${TEST_MODULES.length} files, ${passed}/${total} tests.`);
+  console.log(`Browser tests passed: ${testModules.length} files, ${passed}/${total} tests.`);
 }
 
 main().catch((err) => {
