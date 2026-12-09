@@ -9,7 +9,7 @@ import { createOperationId } from './composition.mjs';
  * The demo's services: a fresh coordinator and an in-memory server. Swap this composition root for
  * real adapters (and omit `memoryServer` and failure-simulation controls) in a real app.
  */
-export function createDemoServices(options                         = {}) {
+export function createDemoServices(options = {}) {
   const memoryServer = new MemoryTaskServer(options);
   const coordinator = new SessionCoordinator();
   return {
@@ -28,7 +28,7 @@ export function createDemoServices(options                         = {}) {
 /** Owns the external coordinator, including its asynchronous shutdown on scope disposal. */
 export function createStarterRoot(
   scope,
-  options                                                  = {},
+  options = {},
 ) {
   const services = (options.createServices ?? createDemoServices)();
   scope.onCleanup(() => {

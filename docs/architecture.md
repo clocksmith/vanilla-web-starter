@@ -6,15 +6,18 @@ no JSX, no virtual DOM, and no hooks.
 
 ## Enforced ownership
 
+The current example does not use the reserved Application or Services layers. The boundary
+checker already defines their import rules for apps that add them later.
+
 | Boundary                 | Path                                                              | Allowed responsibility                                                        |
 | ------------------------ | ----------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | Core utilities           | `packages/core/src/`                                              | Sessions, failures, diagnostics, stores, history. No DOM or framework APIs    |
 | DOM runtime              | `packages/dom/src/`                                               | Imperative DOM builders, `setChildren`, `keyedList`, `Scope`, `signals`       |
 | Design system            | `packages/ui/`, `example/src/design_system/`                      | Visual tokens, layout, accessible controls with `.update()` handles; branding |
 | Domain                   | `example/src/features/*/domain/`                                  | Pure models and state rules. No DOM, no platform APIs                         |
-| Application, when needed | `example/src/features/*/application/`, `example/src/application/` | Business operations over domain rules, never concrete adapters                |
+| Application (reserved)   | `example/src/features/*/application/`, `example/src/application/` | Business operations over domain rules, never concrete adapters                |
 | Infrastructure           | `example/src/features/*/infrastructure/`                          | API adapters, persistence, repository reconciliation                          |
-| Services                 | `example/src/services/`                                           | Service clients and modules supplied to the app (`.js`/`.mjs`)                |
+| Services (reserved)      | `example/src/services/`                                           | Service clients and modules supplied to the app (`.js`/`.mjs`)                |
 | App controls             | `example/src/controls/`, `example/src/features/*/controls/`       | Controls only this app needs, built with `el`, with their own stylesheets     |
 | Presentation             | `example/src/features/*/presentation/`                            | Scoped screens composing `ui` controls and updating existing nodes   |
 | Composition              | `example/src/app/`, `example/src/main.mjs`                        | Service creation, repository scoping, `SessionGate`, routing, root `mount()`  |

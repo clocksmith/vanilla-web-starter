@@ -31,12 +31,16 @@ Where code goes:
 
 | What                                                         | Where                                               |
 | ------------------------------------------------------------ | --------------------------------------------------- |
-| A service client or module handed to the app (`.js`/`.mjs`)  | `example/src/services/`                             |
-| State, rules and stores with no DOM                          | `features/<name>/domain`, `application`             |
+| A service client or module handed to the app (reserved)     | `example/src/services/`                             |
+| State, rules and stores with no DOM                          | `features/<name>/domain`             |
+| Use cases over domain rules (reserved)                     | `features/<name>/application`, `example/src/application/` |
 | Adapters over services                                       | `features/<name>/infrastructure`                    |
 | A control only this app needs, with its stylesheet           | `example/src/controls/`, `features/<name>/controls` |
 | Screens: read stores, compose controls                       | `features/<name>/presentation`                      |
 | A control any app could use                                  | `packages/ui/src/`                                  |
+
+The current example has no Services or Application directory. Add these reserved layers only
+when an app needs a supplied service client or a separate use case layer.
 
 Screens do not create elements; controls do. A control takes props and callbacks and returns
 `{ element, update }`. It never holds a service, a store or app state, and the app is never one big
@@ -99,7 +103,6 @@ From state to DOM:
   runs `example/test/smoke.mjs`. Do not rewrite the tool; write the app's steps. They must operate
   the app: drive each thing a person can do at least once, including the awkward orders (type while
   data arrives, switch away and back), and check what the page shows.
-- Modules in `example/src/services/` are used as given: do not edit them unnecessarily.
 - Add meaningful tests for lifecycle races, stale responses, cleanup and component interaction.
 - Preserve unrelated files. Use plain language and no emojis. Do not publish or deploy without
   user direction.

@@ -41,30 +41,28 @@ export function createTaskListScreen(
     repository,
     actions,
     openTask,
-  }
-
-   ,
+  },
 ) {
   const refresh = () => void repository?.refreshList().catch(() => {});
   const listSection = Section({ children: null });
-  const rows = keyedList              (
+  const rows = keyedList(
     listSection,
-    (resource) => resource.task .id,
+    (resource) => resource.task.id,
     (resource) => {
       const tile = createActionTile({
-        title: resource.task .title,
-        highlighted: resource.task .completed,
+        title: resource.task.title,
+        highlighted: resource.task.completed,
         status: TaskStatus(resource),
-        onPress: () => openTask(resource.task .id),
+        onPress: () => openTask(resource.task.id),
       });
       return {
         element: tile.element,
         update(next) {
           tile.update({
-            title: next.task .title,
-            highlighted: next.task .completed,
+            title: next.task.title,
+            highlighted: next.task.completed,
             status: TaskStatus(next),
-            onPress: () => openTask(next.task .id),
+            onPress: () => openTask(next.task.id),
           });
         },
       };
@@ -82,7 +80,7 @@ export function createTaskListScreen(
   });
 
   // The list as this session may see it. Watching also starts the first load.
-  const list                                    = {
+  const list = {
     get: () => {
       const raw = repository?.listSnapshot();
       return raw?.sessionKey === session.key ? raw : null;
@@ -148,16 +146,14 @@ export function createTaskDetailScreen(
     actions,
     rejectNext,
     loseNext,
-  }
-
-   ,
+  },
 ) {
   const refresh = () => void repository?.refresh(taskId).catch(() => {});
 
   // The draft is local to this screen instance. An account switch disposes this scope and creates
   // a fresh screen, so a draft can never follow the user into another account.
   let note = '';
-  let currentResource                      = null;
+  let currentResource = null;
 
   async function submit() {
     if (!repository || !session.isActive || !currentResource) return;
@@ -205,7 +201,7 @@ export function createTaskDetailScreen(
 
   const formBody = Section({ children: null });
   const formRoot = Section({ children: [statusBadge.element, heading.element, formBody] });
-  let showingSettled                 = null;
+  let showingSettled = null;
 
   const syncForm = () => {
     const resource = currentResource;
@@ -290,7 +286,7 @@ export function createTaskDetailScreen(
 
   // The detail form is one unit whose parts depend on each other and on the local draft, so it
   // binds the whole resource and lays itself out in `renderState`.
-  const detail                                = {
+  const detail = {
     get: () => repository?.snapshot(taskId) ?? null,
     subscribe: (onChange) => repository?.watch(taskId, onChange) ?? (() => {}),
   };
