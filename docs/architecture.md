@@ -51,3 +51,49 @@ checker already defines their import rules for apps that add them later.
 - **Scope & DOM guarantees:** `Scope` owns event listeners, store subscriptions (re-checking disposal immediately after `register()`), `timeout`, `interval`, `raf`, and `AbortSignal`. Signal updates run through a single cycle-guarded drain so feedback loops throw cleanly without poisoning subsequent updates. `mount()` and `unmount()` always clear the mount container even when cleanup throws. `setChildren` removes unretained nodes first and does not detach children it leaves in place (including content retained during `AsyncContent` loading transitions), but a reorder can move nodes and drop focus; `keyedList` updates retained rows, disposes removed rows, and uses a state-preserving move or best-effort focus and selection restoration on reorder; interactive controls mutate existing DOM inputs in place (`setInputValue`) instead of recreating them; `svg()` constructs elements in `SVG_NS`.
 - **State to DOM:** Views are built once and kept current with `scope.bind(store, select, apply)`, one binding per slice shown, or with change events from `createEmitter()` and a targeted update of the one row or cell. No shared render function enumerates the views.
 - **Boundary & zero-dep checks:** `tool/check_boundaries.mjs` rejects any `package.json`, `package-lock.json`, `node_modules`, external/bare package specifier, or private cross-package import past `index.mjs`/`testing.mjs`, tracks lexical scope for platform globals, enforces `domSymbols`, blocks imperative DOM HTML/style/class mutation outside `packages/ui` and `controls`, and keeps stylesheets owned by `packages/ui/styles.css` with no `<style>` or `style=` attributes in `example/index.html`.
+
+## How views update and clean up
+
+### Update only what changed
+
+The [counter](../example/src/controls/Counter.mjs) builds its button and output once. The button
+changes the count; only the output’s text is updated. Here is the binding from that example:
+
+```js
+scope.bind(count, (n) => n, (n) => {
+  value.textContent = String(n);
+});
+```
+
+The second argument selects what the output needs. The last argument applies it now and again
+when that selection changes. Disposing the scope stops the binding.
+
+### Keep a row when it moves
+
+The [task list](../example/src/features/tasks/presentation/TaskScreens.mjs) gives each row a
+key: the task ID. Its binding calls `rows.update(tasks)` with the current order. If task A moves
+below task B, the list moves A’s existing row rather than building a new one. If A is deleted,
+the list removes that row and disposes its resources. The screen registers `rows.dispose()`
+with its own scope so the list also cleans up when the screen closes.
+
+### Stop updates when a view goes away
+
+On account switch, [SessionGate](../example/src/app/SessionGate.mjs) removes the previous view
+and disposes its child scope before creating the next one. The old account’s draft belongs to
+that removed screen. Its registered listeners and subscriptions stop with it instead of
+continuing to feed the new view.
+
+### DOM and lifecycle reference
+
+`packages/dom` builds and updates real browser DOM nodes directly, paired with explicit cleanup
+scopes:
+
+- `el(tag, props, ...children)` / `svg(tag, props, ...children)` / `createSlot()` / `fragment()` / `nextId()` — build real HTML/SVG elements with attributes, CSS custom properties, datasets, and listeners.
+- `setChildren(parent, ...children)` / `setAttr()` / `setStyle()` / `setInputValue()` — update attributes, styles, values, or children on existing nodes. Retaining a child in place avoids detaching it; reordering children can move a focused node and drop focus.
+- `keyedList(container, keyOf, createRow)` — updates retained rows and disposes removed rows. When reordering, it uses the browser's state-preserving move when available and attempts to restore focus and text selection otherwise.
+- `createScope()` — hierarchical teardown (`onCleanup`, `listen`, `subscribe`, `child`, `dispose`) to release registered listeners, timers, and store subscriptions at teardown.
+- `createSignal(initial)` / `batch(fn)` — minimal synchronous observable values with batched notification.
+- `scope.bind(store, select, apply, equals?)` — keeps existing DOM in step with one slice of a store: applies now, again only when the selection changes, and stops with the scope. Each view binds what it shows, so no shared render function has to remember every view. `shallowEqual` is the comparison for selections that build an array or object.
+- `createEmitter()` — change events for updates that are not a single value; `scope.subscribe(emitter.subscribe, listener)` passes the event through. `keyedList(...).get(key)` returns one live row for a targeted update.
+- `mount(container, (scope) => node)` — mounts an imperative root view and returns `{ unmount }`.
+- `packages/dom/src/testing.mjs` — `render()` and `cleanup()` test helpers for browser tests.

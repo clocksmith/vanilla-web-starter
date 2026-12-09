@@ -1,9 +1,9 @@
 # Vanilla Web starter
 
-A zero-dependency JavaScript starter that composes real DOM nodes declaratively and updates them
-imperatively in place. Nested factories describe the initial tree. After mount, explicit bindings
-and control handles update the nodes they own, without a virtual DOM or an application-wide render
-pass.
+Build a browser app with plain JavaScript, zero dependencies, and no install or build step.
+In the counter, clicking the button changes just the number. In the task app, switching accounts
+clears the old account’s drafts and stops its updates. Both examples show the same pattern:
+decide what changes and when it should stop.
 
 ## Start with a counter
 
@@ -40,20 +40,10 @@ retry behavior, and teardown.
 | `example`       | Runnable counter and task app; the task app includes a synthetic backend |
 | `tool`          | Static dev server, syntax checks, zero-dep boundary checks, Node & real-Chrome test suites, CDP browser smoke   |
 
-## DOM & lifecycle model
+## How updates work
 
-`packages/dom` builds and updates real browser DOM nodes directly, paired with explicit cleanup
-scopes:
-
-- `el(tag, props, ...children)` / `svg(tag, props, ...children)` / `createSlot()` / `fragment()` / `nextId()` — build real HTML/SVG elements with attributes, CSS custom properties, datasets, and listeners.
-- `setChildren(parent, ...children)` / `setAttr()` / `setStyle()` / `setInputValue()` — update attributes, styles, values, or children on existing nodes. Retaining a child in place avoids detaching it; reordering children can move a focused node and drop focus.
-- `keyedList(container, keyOf, createRow)` — updates retained rows and disposes removed rows. When reordering, it uses the browser's state-preserving move when available and attempts to restore focus and text selection otherwise.
-- `createScope()` — hierarchical teardown (`onCleanup`, `listen`, `subscribe`, `child`, `dispose`) to release registered listeners, timers, and store subscriptions at teardown.
-- `createSignal(initial)` / `batch(fn)` — minimal synchronous observable values with batched notification.
-- `scope.bind(store, select, apply, equals?)` — keeps existing DOM in step with one slice of a store: applies now, again only when the selection changes, and stops with the scope. Each view binds what it shows, so no shared render function has to remember every view. `shallowEqual` is the comparison for selections that build an array or object.
-- `createEmitter()` — change events for updates that are not a single value; `scope.subscribe(emitter.subscribe, listener)` passes the event through. `keyedList(...).get(key)` returns one live row for a targeted update.
-- `mount(container, (scope) => node)` — mounts an imperative root view and returns `{ unmount }`.
-- `packages/dom/src/testing.mjs` — `render()` and `cleanup()` test helpers for browser tests.
+The [architecture guide](docs/architecture.md#how-views-update-and-clean-up) shows how to update
+one part of a view, keep a row as it moves, and stop updates when a view is removed.
 
 ## Controls
 
@@ -75,9 +65,25 @@ bash tool/check.sh --quick   # syntax, boundaries, declarations, and Node tests 
 Node 22 runs the verification tools. Browsers load `.mjs` files directly over HTTP, with no
 dependency installation, build step, or TypeScript compiler required. [Optional declarations](types/README.md)
 are for consumers; the verification gate checks their export names without a TypeScript compiler.
-Browser CI runs headless Chromium. Firefox and Safari are not covered by that gate.
+[Starter CI](https://github.com/clocksmith/vanilla-web-starter/actions/workflows/check.yml) runs
+headless Chromium. Firefox and Safari are not covered by that gate.
 
 The earlier strict TypeScript + Vite comparison baseline remains in git history at `08ccd57c`.
+
+## What we measured
+
+We compared the vanilla starter and the React starter with React Compiler on one task: build a
+shared panel editor, then make two requested changes. Each starter got four runs. At each step,
+a fresh Claude Sonnet 5.5 assistant picked up the submitted code without seeing the previous
+assistant’s conversation. Hidden automated tests decided whether a run could move on: 66 checks
+after the build, 84 after the first change, and 94 after the second. Later steps also checked
+that earlier behavior still worked.
+
+Both starters completed all four runs. The median final build contained 10.7 KB of gzipped
+JavaScript for vanilla and 76.4 KB for React. That’s a size difference on one app. The study did not
+show that either app felt faster to use or that either starter was easier for an assistant to work with.
+
+[Full results and method](https://github.com/clocksmith/gamma/blob/7561c203b084b42d262ae06d4f8e25bbed5467dd/projects/ui_default_bench/stage2/RESULT.md)
 
 ## Consume from another app
 
