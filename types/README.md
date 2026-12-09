@@ -1,7 +1,7 @@
 # Optional type declarations
 
-The starter is plain JavaScript. Nothing in `packages/`, `example/` or `tool/` reads this folder,
-and an app built on the starter never needs it.
+The starter and example do not load this folder at runtime. The verification and vendoring tools
+read it; an app using the starter does not need it unless it wants the optional types.
 
 It exists for a project that type-checks its own code and imports the starter's modules. Each
 `packages/<name>/src/<file>.mjs` has a `types/<name>/<file>.d.mts` describing the same exports.

@@ -1,7 +1,7 @@
 # Architecture contract
 
 **Status:** Canonical ownership, imperative DOM runtime, and lifecycle contract for
-`vanilla-web-starter`. Zero dependencies, zero `package.json`, zero build step, no TypeScript,
+`vanilla-web-starter`. Zero dependencies, zero `package.json`, zero build step, no TypeScript compiler,
 no JSX, no virtual DOM, and no hooks.
 
 ## Enforced ownership
@@ -16,7 +16,7 @@ no JSX, no virtual DOM, and no hooks.
 | Infrastructure           | `example/src/features/*/infrastructure/`                          | API adapters, persistence, repository reconciliation                          |
 | Services                 | `example/src/services/`                                           | Service clients and modules supplied to the app (`.js`/`.mjs`)                |
 | App controls             | `example/src/controls/`, `example/src/features/*/controls/`       | Controls only this app needs, built with `el`, with their own stylesheets     |
-| Presentation             | `example/src/features/*/presentation/`                            | Scoped imperative screens projecting repository snapshots and `ui` controls   |
+| Presentation             | `example/src/features/*/presentation/`                            | Scoped screens composing `ui` controls and updating existing nodes   |
 | Composition              | `example/src/app/`, `example/src/main.mjs`                        | Service creation, repository scoping, `SessionGate`, routing, root `mount()`  |
 | Localization             | `example/src/l10n/`                                               | Labels and safe failure-to-text mapping                                       |
 
@@ -45,6 +45,6 @@ no JSX, no virtual DOM, and no hooks.
 - **Presentation guards:** Repository snapshots check `raw?.sessionKey === session.key` so one
   account can never render another's state, and repositories check `session.isActive` after every
   async transition.
-- **Scope & DOM guarantees:** `Scope` owns event listeners, store subscriptions (re-checking disposal immediately after `register()`), `timeout`, `interval`, `raf`, and `AbortSignal`. Signal updates run through a single cycle-guarded drain so feedback loops throw cleanly without poisoning subsequent updates. `mount()` and `unmount()` always clear the mount container even when cleanup throws. `setChildren` removes unretained nodes first and keeps surviving child nodes attached so active focus survives updates (including `AsyncContent` loading transitions); `keyedList` updates surviving rows in place and disposes removed ones; interactive controls mutate existing DOM inputs in place (`setInputValue`) instead of recreating them; `svg()` constructs elements in `SVG_NS`.
+- **Scope & DOM guarantees:** `Scope` owns event listeners, store subscriptions (re-checking disposal immediately after `register()`), `timeout`, `interval`, `raf`, and `AbortSignal`. Signal updates run through a single cycle-guarded drain so feedback loops throw cleanly without poisoning subsequent updates. `mount()` and `unmount()` always clear the mount container even when cleanup throws. `setChildren` removes unretained nodes first and does not detach children it leaves in place (including content retained during `AsyncContent` loading transitions), but a reorder can move nodes and drop focus; `keyedList` updates retained rows, disposes removed rows, and uses a state-preserving move or best-effort focus and selection restoration on reorder; interactive controls mutate existing DOM inputs in place (`setInputValue`) instead of recreating them; `svg()` constructs elements in `SVG_NS`.
 - **State to DOM:** Views are built once and kept current with `scope.bind(store, select, apply)`, one binding per slice shown, or with change events from `createEmitter()` and a targeted update of the one row or cell. No shared render function enumerates the views.
 - **Boundary & zero-dep checks:** `tool/check_boundaries.mjs` rejects any `package.json`, `package-lock.json`, `node_modules`, external/bare package specifier, or private cross-package import past `index.mjs`/`testing.mjs`, tracks lexical scope for platform globals, enforces `domSymbols`, blocks imperative DOM HTML/style/class mutation outside `packages/ui` and `controls`, and keeps stylesheets owned by `packages/ui/styles.css` with no `<style>` or `style=` attributes in `example/index.html`.

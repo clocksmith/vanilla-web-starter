@@ -1,8 +1,8 @@
 # UI controls
 
 Each control is `createX(props)` and returns `{ element, update(props), ... }`. It builds its DOM
-once and updates it in place, so focus, caret, selection, IME composition and scroll position
-survive every update. Props types in the source file are the full reference.
+once and updates it in place where possible. This helps preserve focus, caret, selection, IME
+composition and scroll position; removing or moving an active node can still disturb its state. Props types in the source file are the full reference.
 
 | Control                                       | What it renders                                                                                                                                                                                                                                           | Use it for                                   | Source                                                                   |
 | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------ |
