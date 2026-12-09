@@ -1,8 +1,5 @@
 # Vanilla Web starter
 
-When working inside Deco, follow [the workspace operating rules](../AGENTS.md).
-This file adds repository-specific guidance; standalone checkouts use it directly.
-
 Build zero-dependency plain JavaScript ES-module (`.mjs`) packages `packages/core`, `packages/dom`,
 and `packages/ui`, plus a runnable `example/` app that consumes only their public `.mjs` entries.
 There is no `package.json`, no `node_modules`, no bundler, and no TypeScript. Keep ownership and
