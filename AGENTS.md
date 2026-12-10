@@ -8,7 +8,7 @@ lifecycle boundaries strict and free of external dependencies, JSX, virtual DOM,
 ## Architecture
 
 - Follow the ownership and lifecycle rules in the [architecture contract](docs/architecture.md)
-  and the DOM runtime inventory in the [README](README.md).
+  and the DOM runtime inventory in the [guide](docs/guide.md#repository-map).
 - `packages/core/src/` is plain ES modules: session lifecycle, failures, diagnostics, a store,
   load-then-follow and undo history.
 - `packages/dom/src/` is the zero-dependency imperative DOM and cleanup-scope runtime.

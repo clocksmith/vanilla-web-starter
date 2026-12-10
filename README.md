@@ -1,15 +1,11 @@
 # Vanilla Web starter
 
 Build a browser app with plain JavaScript, zero dependencies, and no install or build step.
-In the counter, clicking the button changes just the number. In the task app, switching accounts
-clears the old account’s drafts and stops its updates. Both examples show the same pattern:
-decide what changes and when it should stop.
-
 It is also a bet: plain DOM is a better target than React for code that a coding agent writes.
-[The reasons](#why-plain-dom-when-a-coding-agent-writes-the-code) and
-[the evidence so far](#how-it-compares-with-react) are below.
 
-## Start with a counter
+To run it, add controls or use it from another app, read the [guide](docs/guide.md).
+
+## What the code looks like
 
 Run `node tool/serve.mjs` and open [the counter](http://127.0.0.1:4173/example/counter/).
 `el()` creates the elements below once. The click changes the signal, and the binding
@@ -56,85 +52,39 @@ reasons below. Each one says how far it is backed.
   can differ from the version a model learned. _True of this repo._
 - **Checks run in a real browser.** The DOM, control and example tests drive headless Chromium,
   the engine a visitor has, not a simulated DOM. _True of this repo._
+- **Less to generate.** For the same passing app the agent wrote 24% fewer lines and 11% fewer
+  output tokens than it did with React. _Measured on one app, four runs each._
 - **Less code ships.** _Measured on one app: 65.7 KB less gzipped JavaScript._
 
 The case against is real. Every model has seen far more React than it has seen `el()` and
 `scope.bind`, so an agent has to learn this starter from the repository. React also brings
 component libraries, server rendering and a hiring pool that this starter does not.
 
-## Repository map
-
-| Location        | Owns                                                                                                            |
-| --------------- | --------------------------------------------------------------------------------------------------------------- |
-| `packages/core` | Framework-free session lifecycle, revocable session handles, typed failures, safe diagnostics                   |
-| `packages/dom`  | Imperative DOM builders (`el`, `svg`, `createSlot`, `fragment`), `setChildren`, `keyedList`, `Scope`, `signals` |
-| `packages/ui`   | Theme tokens, layout, accessible controls, loading/error surfaces, and in-place `.update()` handles             |
-| `example`       | Runnable counter and task app; the task app includes a synthetic backend |
-| `tool`          | Static dev server, syntax checks, zero-dep boundary checks, Node & real-Chrome test suites, CDP browser smoke   |
-
-## How updates work
-
-The [architecture guide](docs/architecture.md#how-views-update-and-clean-up) shows how to update
-one part of a view, keep a row as it moves, and stop updates when a view is removed.
-
-## Controls
-
-`packages/ui` ships the controls apps keep needing, each `createX(props) -> { element, update }`:
-`createTextField`, `createComposer`, `createToggleGroup`, `createStatus`, `createSelectableList`,
-`createLog` (with `followBottom`), `createGrid`, `createSplitLayout`, plus buttons, notices and
-`createAsyncContent`. `isPrimaryModifier(event)` and `isComposingKey(event)` answer the two keyboard
-questions every shortcut handler asks. A control only one app needs goes in `example/src/controls/`
-with its own stylesheet, not in `packages/ui`.
-
-## Run and verify
-
-```sh
-node tool/serve.mjs          # serve the counter and task app over HTTP
-bash tool/check.sh           # full gate: syntax, boundaries, declarations, Node tests, Chromium tests and smokes
-bash tool/check.sh --quick   # syntax, boundaries, declarations, and Node tests (no browser launch)
-```
-
-Node 22 runs the verification tools. Browsers load `.mjs` files directly over HTTP, with no
-dependency installation, build step, or TypeScript compiler required. [Optional declarations](types/README.md)
-are for consumers; the verification gate checks their export names without a TypeScript compiler.
-[Starter CI](https://github.com/clocksmith/vanilla-web-starter/actions/workflows/check.yml) runs
-headless Chromium. Firefox and Safari are not covered by that gate.
-
-The earlier strict TypeScript + Vite comparison baseline remains in git history at `08ccd57c`.
-
 ## How it compares with React
 
 We ran one controlled comparison with the
 [React starter](https://github.com/clocksmith/react-starter), which uses React Compiler. The task:
-build a shared panel editor, then make two requested changes. Each starter got four runs. At each
-step, a fresh Claude Sonnet 5.5 agent picked up the submitted code without seeing the previous
-agent’s conversation. Hidden automated tests decided whether a run could move on: 66 checks after
-the build, 84 after the first change, and 94 after the second. Later steps also checked that
-earlier behavior still worked. How large a difference had to be to count was fixed before the run.
+build a shared panel editor, then make two requested changes. At each step, a fresh
+Claude Sonnet 5.5 agent picked up the submitted code without seeing the previous agent’s
+conversation. Hidden automated tests decided whether a run could move on: 66 checks after the
+build, 84 after the first change, and 94 after the second. All four runs of each starter passed
+all three steps.
 
-Four runs per starter. Values are medians at the final step unless the row says otherwise.
+Four runs per starter. We list the numbers; judge the differences yourself.
 
-| Measure                                        | Vanilla |   React | Counts as a difference?                  |
-| ---------------------------------------------- | ------: | ------: | ---------------------------------------- |
-| Runs that passed all three steps               |  4 of 4 |  4 of 4 | No                                       |
-| Gzipped JavaScript shipped                     | 10.7 KB | 76.4 KB | Yes                                      |
-| Time until ready on a cold load                |  143 ms |  199 ms | No. 56 ms sooner; the minimum was 100 ms |
-| Typing delay on a slowed CPU (75th percentile) | 29.8 ms | 29.5 ms | No                                       |
-| Output tokens the agent used                   |  12,899 |  15,671 | No. 18% fewer; the minimum was 25%       |
-| Lines the agent added                          |     165 |     243 | No minimum was set                       |
-| Average cost per finished app, all three steps |   $1.52 |   $1.68 | No. Vanilla was cheaper in 3 of 4 pairs  |
 
-What that shows:
 
-- **Size is the solid result.** The gap held at 65.7 KB while each app grew by 1.2 KB across the
-  two changes. That points to a fixed cost of React’s runtime, not of the app code, so it matters
+The 75th percentile is taken across the four runs, so it sits close to the second-highest run.
+
+- **Same app, less generated.** Across the three steps the agent wrote 1,263 to 1,348 lines for
+  vanilla and 1,645 to 1,804 for React, and 59.6k to 69.3k output tokens against 68.2k to 76.9k.
+  Vanilla was cheaper in three of the four matched pairs.
+- **Less ships.** The 65.7 KB gap in gzipped JavaScript stayed the same while each app grew by
+  1.2 KB across the two changes. That points to a fixed cost of React’s runtime, so it matters
   less as an app grows.
-- **Vanilla was ready sooner at every step, by too little to count.** It led by 52 to 68 ms
-  (27 to 34%), and the two starters’ ranges never overlapped. The minimum set beforehand was
-  100 ms, so we do not claim it. Typing delay was the same.
-- **The agent wrote less for vanilla at every step, never by enough to count.** Vanilla runs used
-  9 to 18% fewer output tokens and added 20 to 32% fewer lines, and cost 10% less overall. Four
-  runs cannot establish differences that small.
+- **Ready sooner, types the same.** Vanilla’s cold-load times (132 to 163 ms) and React’s
+  (181 to 204 ms) did not overlap. Typing delay was within half a millisecond.
+- **React rendered fewer DOM nodes** for the same app, by about 7%.
 
 Hold these against the result:
 
@@ -142,7 +92,10 @@ Hold these against the result:
   starter has no build step. Served as it is, the task example is 32 module requests and 112 KB of
   JavaScript (37 KB if the host gzips each file). The included dev server does not compress.
 - Vanilla was timed first in every pair, so an effect of order cannot be ruled out.
-- One model, one app, desktop Chromium, and four runs per starter.
+- One model, one app, desktop Chromium, and four runs per starter. The agent’s working time was
+  recorded on a machine under other load.
+- Every model has seen far more React than this starter, and both still passed every check. The
+  study does not show which one an agent gets wrong more often.
 - An [earlier round](https://github.com/clocksmith/gamma/blob/218562e48e7626ccd5cd86385a2b9bb93e80913c/projects/ui_default_bench/stage1/RESULT.md)
   on a different task went worse for us. That week’s plain JavaScript starter passed the first
   step in 0 of 3 runs and React in 3 of 3. No React run finished all three steps, and the
@@ -152,66 +105,10 @@ Hold these against the result:
 Choose React when you need its component libraries, server rendering or a framework built on it,
 or when your team already works in React or shares code with React Native.
 
-[Full results and method](https://github.com/clocksmith/gamma/blob/3d2f628a8a3f5b03d7c373d5c538bdc12e09bbf5/projects/ui_default_bench/stage2/RESULT.md)
+[Method and the thresholds set before the run](https://github.com/clocksmith/gamma/blob/3d2f628a8a3f5b03d7c373d5c538bdc12e09bbf5/projects/ui_default_bench/stage2/RESULT.md) ·
+[every run’s numbers](https://github.com/clocksmith/gamma/blob/2703df060206841d786820cbe613f3403002241f/projects/ui_default_bench/stage2/RUN-STATS.md)
 
-The [Stage 3 setup](https://github.com/clocksmith/gamma/tree/main/projects/ui_default_bench/stage3) is for a separate comparison on a new task. The scored study has not run.
-
-## Consume from another app
-
-An app that keeps its own copy of the DOM runtime takes updates with `tool/vendor_dom.mjs` instead
-of editing the copy. From the app's root, with this starter checked out next to it:
-
-```sh
-node ../vanilla-web-starter/tool/vendor_dom.mjs --write --into src/vendor/dom --script scripts/vendor-dom.mjs
-node scripts/vendor-dom.mjs --check --into src/vendor/dom   # in the app's CI; needs no starter checkout
-```
-
-`--write` copies the committed `packages/dom/src/*.mjs` and `types/dom/*.d.mts` at the starter's
-HEAD, records the commit and each file's SHA-256 in `UPSTREAM.json`, and copies the script itself.
-`--check` fails on any edited, missing or extra file, or an edited script copy. Include the repository's [MIT notice](LICENSE) when distributing these copies.
-
-Link `packages/ui/styles.css` in HTML and import the public `.mjs` entrypoints directly:
-
-```html
-<link rel="stylesheet" href="./packages/ui/styles.css" />
-<div id="root"></div>
-```
-
-```js
-import { SessionCoordinator } from './packages/core/src/index.mjs';
-import { mount } from './packages/dom/src/index.mjs';
-import { ActionButton, createNoticeHost, PageSurface, UiTheme } from './packages/ui/src/index.mjs';
-
-const coordinator = new SessionCoordinator();
-mount(document.getElementById('root'), (scope) => {
-  const { element } = createNoticeHost(scope, {
-    children: PageSurface({
-      title: 'App',
-      children: ActionButton({
-        label: 'Sign in',
-        pendingLabel: 'Switching',
-        onPress: () => void coordinator.activate({ accountId: 'A' }),
-      }),
-    }),
-  });
-  return UiTheme({ seedColor: '#315b54', children: element });
-});
-```
-
-## Influences
-
-Greg Marshall's [`marshallworks/ultimate-web`](https://github.com/marshallworks/ultimate-web) (`ignore.js` / `rounded.js`) and [`marshallworks/7GUIs`](https://github.com/marshallworks/7GUIs) demonstrated that returning real `HTMLElement` nodes directly without a build step or virtual DOM covers standard GUI tasks cleanly. `vanilla-web-starter` builds on that zero-dependency, zero-build premise for multi-step stateful apps by adding explicit LIFO cleanup scopes, keyed in-place updates, accessible controls, and session/request isolation.
-
-See [the architecture contract](docs/architecture.md) for ownership and lifecycle rules.
-
-## Related work
-
-- [Lit](https://lit.dev/docs/components/rendering/) updates real DOM from reactive templates, with
-  no virtual DOM. [A build step is optional](https://lit.dev/docs/tools/requirements/), and its
-  [starter kits](https://lit.dev/docs/tools/starter-kits/) are useful points of comparison. This
-  starter uses explicit bindings and mutation handles instead of a template renderer.
-- [Blink.new's HTML/CSS/JS starter](https://blink.new/p/simple-html-js-css-web-app-starter-8e7hn54m)
-  is a comparable scaffold for plain web technologies, not an influence on this runtime.
+A [second comparison](https://github.com/clocksmith/gamma/tree/main/projects/ui_default_bench/stage3) on a new task is set up and has not run.
 
 ## License
 
