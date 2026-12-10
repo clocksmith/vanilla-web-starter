@@ -90,8 +90,11 @@ time and output tokens did not.
 Hold these against the result:
 
 - The benchmark bundled and minified the vanilla app with esbuild before measuring it. This
-  starter has no build step. Served as it is, the task example is 32 module requests and 112 KB of
-  JavaScript (37 KB if the host gzips each file). The included dev server does not compress.
+  starter has no build step. Served unbundled, the four finished vanilla apps send 14 to 28
+  JavaScript files: 81 to 120 KB, or 26.0 to 39.6 KB if the host gzips each file (median 32.6 KB,
+  against 10.7 KB bundled and React’s 76.4 KB). Cold load was not timed unbundled, and every extra
+  file is a request, which costs more over a real network than on the local machine used here.
+  The included dev server does not compress.
 - Vanilla was timed first in every pair, so an effect of order cannot be ruled out.
 - One model, one app, desktop Chromium, and four runs per starter. The agent’s working time was
   recorded on a machine under other load.

@@ -12,8 +12,8 @@ The bet: plain DOM is a better target than React for code that a coding agent wr
 | Lines the agent wrote                 |       1,307 |                 1,729 | 24% fewer  |
 | Output tokens the agent spent         |       64.2k |                 71.7k | 10% fewer  |
 | Cost per finished app                 |       $1.51 |                 $1.65 | 9% less    |
-| JavaScript shipped, gzipped           |     10.7 KB |               76.4 KB | 86% less   |
-| Time until ready on a cold load       |      143 ms |                199 ms | 28% sooner |
+| JavaScript shipped, gzipped\*         |     10.7 KB |               76.4 KB | 86% less   |
+| Time until ready on a cold load\*     |      143 ms |                199 ms | 28% sooner |
 | Typing delay on a slowed CPU          |     29.8 ms |               29.5 ms | same       |
 | Memory in use (JavaScript heap)       |      3.1 MB |                4.4 MB | 29% less   |
 | Packages to install                   |           0 |          112 (132 MB) |            |
@@ -22,6 +22,10 @@ The bet: plain DOM is a better target than React for code that a coding agent wr
 Medians of four runs per starter: a fresh Claude Sonnet 5.5 agent built a shared panel editor,
 then made two changes, against hidden tests. It is one small study and these are the rows that
 matter most to the bet. [Every measure, every run, where React did better, and the limits](docs/comparison.md).
+
+\* The benchmark bundled and minified the vanilla app before the browser measurements. Served
+unbundled, as this starter ships, the same four apps send a median of 32.6 KB of gzipped
+JavaScript in 14 to 28 files, which is 57% less than React. Cold load was not timed unbundled.
 
 ## What the code looks like
 
