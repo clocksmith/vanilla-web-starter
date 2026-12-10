@@ -52,7 +52,7 @@ To run both on your machine, clone the repo and start the included server. Nothi
 ```sh
 git clone https://github.com/clocksmith/vanilla-web-starter.git
 cd vanilla-web-starter
-node tool/serve.mjs   # needs Node 22
+node tool/serve.mjs
 ```
 
 Then open `http://127.0.0.1:4173/example/counter/` for the counter or
