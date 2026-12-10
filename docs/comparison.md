@@ -127,12 +127,12 @@ The one record from a real product is Reploid’s Poolday chat. It ran on React 
 was then ported to direct DOM. The builds differ in more than the rendering library, so this is a
 record of what shipped, not a comparison.
 
-| Poolday build, after 120 conversation switches | React | Direct DOM |
-| ---------------------------------------------- | ----: | ---------: |
-| Event listeners                                |   550 |        357 |
-| JavaScript heap                                | 23.7 MB |  18.9 MB |
+| Poolday build, after 120 conversation switches |   React | Direct DOM |
+| ---------------------------------------------- | ------: | ---------: |
+| Event listeners                                |     550 |        357 |
+| JavaScript heap                                | 23.7 MB |    18.9 MB |
 
-Neither build grew across the 120 switches.
+Neither build’s DOM node count grew across the 120 switches.
 
 [Poolday case study](https://github.com/clocksmith/gamma/blob/4b19454a27344829a5a9e1be491a31977ed2cd09/projects/ui_default_bench/case_study_reploid/README.md)
 
