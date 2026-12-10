@@ -25,8 +25,7 @@ about most. [Every measure, every run, where React did better, and the limits](d
 
 ## What the code looks like
 
-Run `node tool/serve.mjs` and open [the counter](http://127.0.0.1:4173/example/counter/).
-`el()` creates the elements below once. The click changes the signal, and the binding
+A counter. `el()` creates the elements once. The click changes the signal, and the binding
 updates only the output's text. Unmounting removes the listener and subscription.
 
 ```js
@@ -45,8 +44,19 @@ function createCounter(scope) {
 ```
 
 The [counter source](example/src/controls/Counter.mjs) uses only the DOM package. The
-[task app](http://127.0.0.1:4173/example/) is the larger example: account switching, async state,
-retry behavior, and teardown.
+[task app](example/src/app) is the larger example: account switching, async state, retry behavior,
+and teardown.
+
+To run both on your machine, clone the repo and start the included server. Nothing to install:
+
+```sh
+git clone https://github.com/clocksmith/vanilla-web-starter.git
+cd vanilla-web-starter
+node tool/serve.mjs   # needs Node 22
+```
+
+Then open `http://127.0.0.1:4173/example/counter/` for the counter or
+`http://127.0.0.1:4173/example/` for the task app.
 
 ## Why we believe it
 

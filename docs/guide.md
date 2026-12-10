@@ -19,8 +19,8 @@ headless Chromium. Firefox and Safari are not covered by that gate.
 
 The earlier strict TypeScript + Vite comparison baseline remains in git history at `982b2cef`.
 
-Run `node tool/serve.mjs` and open [the counter](http://127.0.0.1:4173/example/counter/) or
-[the task app](http://127.0.0.1:4173/example/). In the counter, clicking the button changes just
+With `node tool/serve.mjs` running in your clone, open `http://127.0.0.1:4173/example/counter/`
+for the counter or `http://127.0.0.1:4173/example/` for the task app. In the counter, clicking the button changes just
 the number. In the task app, switching accounts clears the old account’s drafts and stops its
 updates. Both show the same pattern: decide what changes and when it should stop.
 
