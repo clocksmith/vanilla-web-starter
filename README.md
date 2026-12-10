@@ -16,7 +16,7 @@ Our bet: plain DOM is a better target than React for code that a coding agent wr
 | Time until ready on a cold load       |      143 ms |                199 ms | 28% sooner |
 | Typing delay on a slowed CPU          |     29.8 ms |               29.5 ms | same       |
 | Memory in use (JavaScript heap)       |      3.1 MB |                4.4 MB | 29% less   |
-| Packages to install                   |           0 |                   162 |            |
+| Packages to install                   |           0 |          112 (132 MB) |            |
 | Build step                            |        none | Vite + React Compiler |            |
 
 Medians of four runs per starter: a fresh Claude Sonnet 5.5 agent built a shared panel editor,
