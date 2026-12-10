@@ -2,7 +2,7 @@
 
 Build a browser app with plain JavaScript: zero dependencies, no install, no build step.
 
-Our bet: plain DOM is a better target than React for code that a coding agent writes.
+The bet: plain DOM is a better target than React for code that a coding agent writes.
 
 ## The same app, built by an agent on each starter
 
@@ -20,8 +20,8 @@ Our bet: plain DOM is a better target than React for code that a coding agent wr
 | Build step                            |        none | Vite + React Compiler |            |
 
 Medians of four runs per starter: a fresh Claude Sonnet 5.5 agent built a shared panel editor,
-then made two changes, against hidden tests. It is one small study and these are the rows we care
-about most. [Every measure, every run, where React did better, and the limits](docs/comparison.md).
+then made two changes, against hidden tests. It is one small study and these are the rows that
+matter most to the bet. [Every measure, every run, where React did better, and the limits](docs/comparison.md).
 
 ## What the code looks like
 
@@ -58,21 +58,17 @@ node tool/serve.mjs
 Then open `http://127.0.0.1:4173/example/counter/` for the counter or
 `http://127.0.0.1:4173/example/` for the task app.
 
-## Why we believe it
+## The usual reasons to pick React
 
-| Reason                                                                                   | How far it is backed                    |
-| ---------------------------------------------------------------------------------------- | --------------------------------------- |
-| **Less to generate.** The agent wrote fewer lines and tokens for the same passing app.   | Measured: one app, four runs each       |
-| **Less ships.** No framework runtime goes to the browser.                                | Measured: 65.7 KB less gzipped          |
-| **The code that runs is the code that was written.** No compiler or bundler in between.  | True of this repo                       |
-| **The whole runtime fits in one read.** The DOM package is 863 lines; all three, ~2,500. | True of this repo                       |
-| **Nothing to install and nothing to drift** from the version a model learned.            | True of this repo                       |
-| **Checks run in a real browser**, not a simulated DOM.                                   | True of this repo                       |
-| **Updates and cleanup are written down**, so an agent makes fewer mistakes.              | A bet: both starters passed every check |
+| Reason to pick React                                    | What the comparison found                                                                 |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| It manages updates and cleanup, so nothing leaks        | Neither app gained a DOM node or listener over the timing run. Here a `Scope` does it.    |
+| A virtual DOM keeps the UI fast                         | Typing delay was the same. Vanilla was ready 56 ms sooner.                                |
+| Models know React best, so agents do better with it     | Fresh agents passed every hidden check on both, and wrote 24% fewer lines for vanilla.    |
+| Components keep code organised                          | Controls here are plain functions returning `{ element, update }`.                        |
+| Component libraries, server rendering, a hiring pool    | No answer here. Pick React when an app needs them.                                        |
 
-The case against: every model has seen far more React than this starter, and React brings
-component libraries, server rendering and a hiring pool that this starter does not.
-[The full reasoning](docs/comparison.md#why-plain-dom-when-a-coding-agent-writes-the-code).
+[The full reasoning, every measure and the limits](docs/comparison.md).
 
 ## Docs
 
