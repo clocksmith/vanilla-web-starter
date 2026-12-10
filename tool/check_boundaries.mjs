@@ -1007,14 +1007,27 @@ function analyzeModule(tokens) {
   };
 }
 
-/** Validates JS module syntax with V8 and extracts imports, DOM mutations, and unbound globals. */
-export function inspectSource(code, file) {
+// V8's verdict on a module's syntax depends only on its text, so each distinct source costs one
+// Node process per run. Maps source text to null when it is valid, or to the checker's output.
+const syntaxVerdicts = new Map();
+
+function syntaxFailure(code) {
+  if (syntaxVerdicts.has(code)) return syntaxVerdicts.get(code);
   const syntax = spawnSync(process.execPath, ['--input-type=module', '--check'], {
     input: code,
     encoding: 'utf8',
   });
-  if (syntax.status !== 0) {
-    throw new Error((syntax.stderr || syntax.stdout || `Syntax error in ${file}`).trim());
+  const failure = syntax.status === 0 ? null : syntax.stderr || syntax.stdout || '';
+  // A process that never ran says nothing about the source, so only a real exit is remembered.
+  if (typeof syntax.status === 'number') syntaxVerdicts.set(code, failure);
+  return failure;
+}
+
+/** Validates JS module syntax with V8 and extracts imports, DOM mutations, and unbound globals. */
+export function inspectSource(code, file) {
+  const failure = syntaxFailure(code);
+  if (failure !== null) {
+    throw new Error((failure || `Syntax error in ${file}`).trim());
   }
   const tokens = tokenizeJs(code);
   return analyzeModule(tokens);
