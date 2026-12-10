@@ -92,8 +92,11 @@ Hold these against the result:
 - The benchmark bundled and minified the vanilla app with esbuild before measuring it. This
   starter has no build step. Served unbundled, the four finished vanilla apps send 14 to 28
   JavaScript files: 81 to 120 KB, or 26.0 to 39.6 KB if the host gzips each file (median 32.6 KB,
-  against 10.7 KB bundled and React’s 76.4 KB). Cold load was not timed unbundled, and every extra
-  file is a request, which costs more over a real network than on the local machine used here.
+  against 10.7 KB bundled and React’s 76.4 KB). A later
+  [pilot](https://github.com/clocksmith/gamma/blob/4b19454a27344829a5a9e1be491a31977ed2cd09/projects/ui_default_bench/stage2/pilots/unbundled/README.md),
+  outside the sealed study, timed them unbundled on the same machine: ready in 160.5 ms, against
+  153.6 ms bundled and 210.9 ms for React, 12 runs each. Every extra file is a request, which
+  costs more over a real network than on the local machine used here. That was not measured.
   The included dev server does not compress.
 - Vanilla was timed first in every pair, so an effect of order cannot be ruled out.
 - One model, one app, desktop Chromium, and four runs per starter. The agent’s working time was

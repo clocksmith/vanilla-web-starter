@@ -25,7 +25,10 @@ matter most to the bet. [Every measure, every run, where React did better, and t
 
 \* The benchmark bundled and minified the vanilla app before the browser measurements. Served
 unbundled, as this starter ships, the same four apps send a median of 32.6 KB of gzipped
-JavaScript in 14 to 28 files, which is 57% less than React. Cold load was not timed unbundled.
+JavaScript in 14 to 28 files, which is 57% less than React. A later
+[pilot](https://github.com/clocksmith/gamma/blob/4b19454a27344829a5a9e1be491a31977ed2cd09/projects/ui_default_bench/stage2/pilots/unbundled/README.md)
+timed them unbundled on the same machine: ready in 160 ms, against 154 ms bundled and 211 ms for
+React.
 
 ## What the code looks like
 
