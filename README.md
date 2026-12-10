@@ -96,7 +96,10 @@ Then open `http://127.0.0.1:4173/example/counter/` for the counter or
   is the closest point of comparison; this starter uses explicit bindings where Lit uses a
   template renderer.
 
-[More on both, and other related work](docs/guide.md#influences).
+This is not [Blink.new’s starter](https://blink.new/p/simple-html-js-css-web-app-starter-8e7hn54m),
+which currently goes by a similar name. The two are unrelated.
+
+[More on these, and other related work](docs/guide.md#influences).
 
 ## License
 
