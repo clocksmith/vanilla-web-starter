@@ -19,7 +19,7 @@ The bet: plain DOM is a better target than React for code that a coding agent wr
 | Packages to install                   |           0 |          112 (132 MB) |            |
 | Build step                            |        none | Vite + React Compiler |            |
 
-Medians of four runs per starter: a fresh Claude Opus 5.5 agent built a shared panel editor,
+Medians of four runs per starter: a fresh Claude Sonnet 5.5 agent built a shared panel editor,
 then made two changes, against hidden tests. It is one small app, and these are the rows that
 matter most to the bet. A [full-sized app](docs/comparison.md#full-sized-apps) has not been
 compared yet. [Every measure, every run, where React did better, and the limits](docs/comparison.md).
