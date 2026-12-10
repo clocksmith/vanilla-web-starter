@@ -110,7 +110,7 @@ Hold these against the result:
   the starters.
 
 Choose React when you need its component libraries, server rendering or a framework built on it,
-or when your team already works in React or shares code with React Native.
+or when the app shares code with React Native.
 
 [Method and the thresholds set before the run](https://github.com/clocksmith/gamma/blob/3d2f628a8a3f5b03d7c373d5c538bdc12e09bbf5/projects/ui_default_bench/stage2/RESULT.md) ·
 [every run’s numbers](https://github.com/clocksmith/gamma/blob/2703df060206841d786820cbe613f3403002241f/projects/ui_default_bench/stage2/RUN-STATS.md)

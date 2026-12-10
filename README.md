@@ -67,13 +67,13 @@ Then open `http://127.0.0.1:4173/example/counter/` for the counter or
 
 ## The usual reasons to pick React
 
-| Reason to pick React                                    | What the comparison found                                                                 |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| It manages updates and cleanup, so nothing leaks        | Neither app gained a DOM node or listener over the timing run. Here a `Scope` does it.    |
-| A virtual DOM keeps the UI fast                         | Typing delay was the same. Vanilla was ready 56 ms sooner.                                |
-| Models know React best, so agents do better with it     | Fresh agents passed every hidden check on both, and wrote 24% fewer lines for vanilla.    |
-| Components keep code organised                          | Controls here are plain functions returning `{ element, update }`.                        |
-| Component libraries, server rendering, a hiring pool    | No answer here. Pick React when an app needs them.                                        |
+| Reason to pick React                                 | What the comparison found                                                                                                       |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| It manages updates and cleanup, so nothing leaks     | Neither app gained a DOM node or listener over the timing run. Here a `Scope` does it.                                          |
+| A virtual DOM keeps the UI fast                      | Typing delay was the same. Vanilla was ready 56 ms sooner.                                                                      |
+| The team and the models already know it              | Agents new to this starter passed every hidden check and wrote 24% fewer lines. The whole runtime is about 2,500 lines to read. |
+| Components keep code organized                       | Controls here are plain functions returning `{ element, update }`.                                                              |
+| Component libraries, server rendering, a hiring pool | No answer here. Pick React when an app needs them.                                                                              |
 
 [The full reasoning, every measure and the limits](docs/comparison.md).
 
