@@ -73,9 +73,9 @@ Then open `http://127.0.0.1:4173/example/counter/` for the counter or
 | A virtual DOM keeps the UI fast                  | Typing delay was the same. Vanilla was ready 56 ms sooner.                                                                      |
 | The team and the models already know it          | Agents new to this starter passed every hidden check and wrote 24% fewer lines. The whole runtime is about 2,500 lines to read. |
 | Components keep code organized                   | Controls here are plain functions returning `{ element, update }`.                                                              |
-| Component libraries                              | `packages/ui` ships the controls apps keep needing. Anything that returns a DOM element works with it directly.                 |
-| Server rendering                                 | Not built in. It exists to hide a slow first load; this one is 10.7 KB and ready in 143 ms.                                     |
-| A hiring pool                                    | It is JavaScript and the DOM, which every web developer and every model already knows.                                          |
+| Component libraries                              | `packages/ui` is one: accessible controls with in-place updates. Anything that returns a DOM element works with it.             |
+| Server rendering                                 | Any server can send the HTML, and there is no hydration step to match. Not packaged in this starter yet.                        |
+| A hiring pool                                    | It is JavaScript and the DOM. Anyone who can read React can read this.                                                          |
 
 [The full reasoning, every measure and the limits](docs/comparison.md).
 

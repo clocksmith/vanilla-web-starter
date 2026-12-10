@@ -30,8 +30,9 @@ reasons below. Each one says how far it is backed.
 - **Less code ships.** _Measured on one app: 65.7 KB less gzipped JavaScript._
 
 The case against is real. Every model has seen far more React than it has seen `el()` and
-`scope.bind`, so an agent has to learn this starter from the repository. React also brings
-component libraries, server rendering and a hiring pool that this starter does not.
+`scope.bind`, so an agent has to learn this starter from the repository. React also has
+far more ready-made component libraries, and frameworks with server rendering built in. Here
+those are built or brought.
 
 ## How it compares with React
 
