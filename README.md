@@ -86,6 +86,18 @@ Then open `http://127.0.0.1:4173/example/counter/` for the counter or
 - [Comparison](docs/comparison.md): method, every number, limits.
 - [Architecture](docs/architecture.md): ownership and lifecycle rules.
 
+## Influences
+
+- Greg Marshall’s [`marshallworks/ultimate-web`](https://github.com/marshallworks/ultimate-web) and
+  [`marshallworks/7GUIs`](https://github.com/marshallworks/7GUIs) showed that returning real
+  `HTMLElement` nodes, with no build step and no virtual DOM, covers standard GUI tasks cleanly.
+  This starter builds on that premise.
+- [Lit](https://lit.dev/docs/components/rendering/) also updates real DOM with no virtual DOM. It
+  is the closest point of comparison; this starter uses explicit bindings where Lit uses a
+  template renderer.
+
+[More on both, and other related work](docs/guide.md#influences).
+
 ## License
 
 [MIT](LICENSE)
