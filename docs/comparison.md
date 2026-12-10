@@ -117,3 +117,30 @@ or when the app shares code with React Native.
 [every run’s numbers](https://github.com/clocksmith/gamma/blob/2703df060206841d786820cbe613f3403002241f/projects/ui_default_bench/stage2/RUN-STATS.md)
 
 A [second comparison](https://github.com/clocksmith/gamma/tree/main/projects/ui_default_bench/stage3) on a new task is set up and has not run.
+
+## Full-sized apps
+
+No controlled comparison has been run on a full-sized app. The panel editor above is about 1,300
+lines per run. That is the largest gap in this evidence.
+
+The one record from a real product is Reploid’s Poolday chat. It ran on React for a few days and
+was then ported to direct DOM in one evening. The builds differ in more than the rendering
+library, so this is a record of what shipped, not a comparison.
+
+| Poolday build                             |    React | First direct-DOM port | Later direct-DOM build |
+| ----------------------------------------- | -------: | --------------------: | ---------------------: |
+| DOM nodes after 120 conversation switches |    1,852 |               154,395 |            about 2,650 |
+| Listeners after 120 conversation switches |      550 |                12,643 |                    357 |
+| Cold load until the composer is ready     | 313.0 ms |              270.6 ms |              not timed |
+| Script time during a 500-token stream     |  82.1 ms |              151.4 ms |              not timed |
+
+- The first port leaked: about 25,000 more DOM nodes after every 20 switches. React did not grow.
+- The later build did not grow in the same run. What fixed it was not traced.
+- React used less script time while a reply streamed in.
+- The timings are from one desktop machine and were not repeated under controlled load.
+
+[Poolday case study](https://github.com/clocksmith/gamma/blob/4b19454a27344829a5a9e1be491a31977ed2cd09/projects/ui_default_bench/case_study_reploid/README.md)
+
+What a full-sized test needs: an app of that size on both starters, several runs each, and a task
+that asks a fresh agent to find and fix a real regression in code it did not write.
+

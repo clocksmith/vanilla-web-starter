@@ -20,8 +20,9 @@ The bet: plain DOM is a better target than React for code that a coding agent wr
 | Build step                            |        none | Vite + React Compiler |            |
 
 Medians of four runs per starter: a fresh Claude Sonnet 5.5 agent built a shared panel editor,
-then made two changes, against hidden tests. It is one small study and these are the rows that
-matter most to the bet. [Every measure, every run, where React did better, and the limits](docs/comparison.md).
+then made two changes, against hidden tests. It is one small app, and these are the rows that
+matter most to the bet. A [full-sized app](docs/comparison.md#full-sized-apps) has not been
+compared yet. [Every measure, every run, where React did better, and the limits](docs/comparison.md).
 
 \* The benchmark bundled and minified the vanilla app before the browser measurements. Served
 unbundled, as this starter ships, the same four apps send a median of 32.6 KB of gzipped
