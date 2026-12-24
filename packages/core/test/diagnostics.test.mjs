@@ -1,14 +1,10 @@
 import { describe, it } from 'node:test';
 import { expect } from '../../../tool/browser_test_lib.mjs';
-import {
-  AppFailure,
-  Diagnostics,
-  serializeDiagnostic,
-} from '../src/index.mjs';
+import { AppFailure, Diagnostics, serializeDiagnostic } from '../src/index.mjs';
 
 describe('Diagnostics', () => {
   it('cannot serialize failure causes or private text', () => {
-    const records            = [];
+    const records = [];
     const diagnostics = new Diagnostics({ sink: (record) => records.push(record) });
     const failure = new AppFailure('conflict', {
       cause: new Error('token=secret user@example.test'),

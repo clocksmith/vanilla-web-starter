@@ -20,7 +20,7 @@ describe('createStore', () => {
 
   it('lets a listener unsubscribe itself or another while being notified', () => {
     const store = createStore(0);
-    const calls           = [];
+    const calls = [];
     const stopFirst = store.subscribe(() => {
       calls.push('first');
       stopFirst();
@@ -54,12 +54,12 @@ describe('createStore', () => {
 function harness() {
   let resolve;
   let reject;
-  const loaded = new Promise          ((res, rej) => {
+  const loaded = new Promise((res, rej) => {
     resolve = res;
     reject = rej;
   });
-  const listeners = new Set                         ();
-  const seen           = [];
+  const listeners = new Set();
+  const seen = [];
   const options = {
     load: vi.fn(() => loaded),
     subscribe: (listener) => {
@@ -137,7 +137,7 @@ describe('followAfterLoad', () => {
   it('shows only the second load when the first resolves late', async () => {
     const first = harness();
     const second = harness();
-    const shown           = [];
+    const shown = [];
     const follow = (h) =>
       followAfterLoad({ ...h.options, onSnapshot: (snapshot) => void shown.push(...snapshot) });
     const stopFirst = follow(first);

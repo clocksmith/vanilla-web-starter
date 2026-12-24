@@ -2,19 +2,13 @@ import { el } from '../../dom/src/index.mjs';
 
 /** Spacing and width tokens. Components read them as CSS variables; apps may override any of them. */
 
-export const defaultSpacing            = Object.freeze({ gap: 16, inset: 24, contentWidth: 760 });
+export const defaultSpacing = Object.freeze({ gap: 16, inset: 24, contentWidth: 760 });
 
 /**
  * Establishes the theme for everything inside it. Sizes are emitted in `rem`, so the whole
  * interface scales with the user's text-size setting.
  */
-export function UiTheme({
-  seedColor,
-  scheme = 'system',
-  fontFamily,
-  spacing,
-  children,
-}) {
+export function UiTheme({ seedColor, scheme = 'system', fontFamily, spacing, children }) {
   const tokens = { ...defaultSpacing, ...spacing };
   return el(
     'div',

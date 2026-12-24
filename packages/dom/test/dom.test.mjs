@@ -23,7 +23,7 @@ afterEach(() => {
 
 describe('@vanilla-web-starter/dom (pure imperative)', () => {
   it('creates real HTML & SVG elements with attributes, ARIA false preservation, styles, and events', () => {
-    const clicks           = [];
+    const clicks = [];
     const button = el(
       'button',
       {
@@ -64,7 +64,7 @@ describe('@vanilla-web-starter/dom (pure imperative)', () => {
   });
 
   it('disposes hierarchical scopes deterministically and detaches early-disposed child scopes', () => {
-    const order           = [];
+    const order = [];
     const parent = createScope();
     parent.onCleanup(() => order.push('parent'));
     const child = parent.child();
@@ -81,7 +81,7 @@ describe('@vanilla-web-starter/dom (pure imperative)', () => {
     child.listen(target, 'click', onClick);
 
     const signal = createSignal(0);
-    const seen           = [];
+    const seen = [];
     child.subscribe(
       (fn) => signal.subscribe(() => fn()),
       () => seen.push(signal.get()),
@@ -105,7 +105,7 @@ describe('@vanilla-web-starter/dom (pure imperative)', () => {
   });
 
   it('supports extended HTML properties (range/checkbox/details/link/capture) cleanly', () => {
-    const phases           = [];
+    const phases = [];
     const childBtn = el(
       'button',
       {
@@ -154,7 +154,7 @@ describe('@vanilla-web-starter/dom (pure imperative)', () => {
   it('coalesces signal updates inside batch()', () => {
     const a = createSignal('a0');
     const b = createSignal('b0');
-    const log           = [];
+    const log = [];
     a.subscribe((v) => log.push(`a:${v}`));
     b.subscribe((v) => log.push(`b:${v}`));
 
@@ -170,8 +170,8 @@ describe('@vanilla-web-starter/dom (pure imperative)', () => {
 
   it('updates keyed lists with LIS moves without dropping focus on surviving items', () => {
     const ul = document.body.appendChild(el('ul'));
-    const disposed           = [];
-    const list = keyedList                               (
+    const disposed = [];
+    const list = keyedList(
       ul,
       (item) => item.id,
       (item) => {
@@ -194,8 +194,8 @@ describe('@vanilla-web-starter/dom (pure imperative)', () => {
       { id: 'b', label: 'Beta' },
       { id: 'c', label: 'Gamma' },
     ]);
-    const liB = ul.children[1] ;
-    const btnB = liB.querySelector('button') ;
+    const liB = ul.children[1];
+    const btnB = liB.querySelector('button');
     btnB.focus();
     expect(document.activeElement).toBe(btnB);
 
@@ -334,7 +334,7 @@ describe('@vanilla-web-starter/dom (pure imperative)', () => {
 
   it('runs remaining scope cleanups even when one throws and rethrows the first error', () => {
     const scope = createScope();
-    const order           = [];
+    const order = [];
     scope.onCleanup(() => {
       order.push('first');
     });
@@ -388,8 +388,8 @@ describe('@vanilla-web-starter/dom (pure imperative)', () => {
   it('flushes changed signals even when batch body throws and continues past throwing subscribers', () => {
     const sigA = createSignal(0);
     const sigB = createSignal(0);
-    const seenA           = [];
-    const seenB           = [];
+    const seenA = [];
+    const seenB = [];
     sigA.subscribe((v) => seenA.push(v));
     sigB.subscribe((v) => seenB.push(v));
 
@@ -432,7 +432,7 @@ describe('@vanilla-web-starter/dom (pure imperative)', () => {
     offA();
     offB();
 
-    const cleanLog           = [];
+    const cleanLog = [];
     a.subscribe((v) => cleanLog.push(v));
     a.set(999);
     expect(cleanLog).toEqual([999]);

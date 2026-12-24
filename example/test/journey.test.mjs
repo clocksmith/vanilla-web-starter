@@ -1,5 +1,14 @@
 import { cleanup, render } from '../../packages/dom/src/testing.mjs';
-import { afterEach, describe, expect, it, screen, userEvent, waitFor, within } from '../../tool/browser_test_lib.mjs';
+import {
+  afterEach,
+  describe,
+  expect,
+  it,
+  screen,
+  userEvent,
+  waitFor,
+  within,
+} from '../../tool/browser_test_lib.mjs';
 import { createDemoServices, createStarterRoot } from '../src/app/StarterRoot.mjs';
 import { failureMessage, Strings } from '../src/l10n/strings.mjs';
 

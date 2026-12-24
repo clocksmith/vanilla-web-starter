@@ -4,7 +4,7 @@ import { createHistory } from '../src/index.mjs';
 
 describe('createHistory', () => {
   it('undoes and redoes in order', () => {
-    const history = createHistory        ();
+    const history = createHistory();
     history.record('a');
     history.record('b');
     expect(history.undo()).toBe('b');
@@ -17,7 +17,7 @@ describe('createHistory', () => {
   });
 
   it('drops the redo steps when a new step is recorded', () => {
-    const history = createHistory        ();
+    const history = createHistory();
     history.record(1);
     history.record(2);
     history.undo();
@@ -28,7 +28,7 @@ describe('createHistory', () => {
   });
 
   it('keeps a group of edits as one step', () => {
-    const history = createHistory                                                            ();
+    const history = createHistory();
     history.record([
       { cell: 'a1', before: 1, after: 5 },
       { cell: 'a2', before: 2, after: 6 },
@@ -38,7 +38,7 @@ describe('createHistory', () => {
   });
 
   it('forgets the oldest step past the limit and clears on request', () => {
-    const history = createHistory        ({ limit: 2 });
+    const history = createHistory({ limit: 2 });
     history.record(1);
     history.record(2);
     history.record(3);

@@ -6,23 +6,23 @@ export const failureKinds = [
   'unauthenticated',
   'sessionExpired',
   'unexpected',
-]         ;
+];
 
 /**
  * A safe category for presentation. `cause` is kept for debugging in memory only:
  * it is not enumerable and never appears in the message, `toString` or JSON.
  */
 export class AppFailure extends Error {
-           kind;
+  kind;
 
-  constructor(kind, options                      = {}) {
+  constructor(kind, options = {}) {
     super(`AppFailure(${kind})`);
     this.name = 'AppFailure';
     this.kind = kind;
     Object.defineProperty(this, 'cause', { value: options.cause, enumerable: false });
   }
 
-           toString() {
+  toString() {
     return `AppFailure(${this.kind})`;
   }
 

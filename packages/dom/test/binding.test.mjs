@@ -183,7 +183,7 @@ describe('scope.bind', () => {
     let state = { open: 't1' };
     const store = { get: () => state, subscribe: changed.subscribe };
     const scope = createScope();
-    const seen           = [];
+    const seen = [];
     scope.bind(
       store,
       (s) => s.open,
@@ -197,10 +197,9 @@ describe('scope.bind', () => {
 
 describe('createEmitter and scope.subscribe', () => {
   it('delivers typed events and stops on dispose', () => {
-
-    const changes = createEmitter        ();
+    const changes = createEmitter();
     const scope = createScope();
-    const seen           = [];
+    const seen = [];
     scope.subscribe(changes.subscribe, (change) => seen.push(change));
     changes.emit({ type: 'row', id: 'r1' });
     scope.dispose();
@@ -209,7 +208,7 @@ describe('createEmitter and scope.subscribe', () => {
   });
 
   it('calls every listener even when one throws, then rethrows the first error', () => {
-    const events = createEmitter        ();
+    const events = createEmitter();
     const later = vi.fn();
     events.subscribe(() => {
       throw new Error('first');

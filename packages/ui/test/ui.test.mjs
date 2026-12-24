@@ -1,6 +1,14 @@
 import { el } from '../../dom/src/index.mjs';
 import { cleanup, render } from '../../dom/src/testing.mjs';
-import { afterEach, describe, expect, it, screen, userEvent, vi } from '../../../tool/browser_test_lib.mjs';
+import {
+  afterEach,
+  describe,
+  expect,
+  it,
+  screen,
+  userEvent,
+  vi,
+} from '../../../tool/browser_test_lib.mjs';
 import {
   ActionButton,
   BodyCopy,
@@ -23,7 +31,7 @@ describe('@vanilla-web-starter/ui (pure imperative)', () => {
       handle = createActionButton({ label: 'Save', pendingLabel: 'Saving', onPress });
       return handle.element;
     });
-    const btn = screen.getByRole('button', { name: 'Save' })                     ;
+    const btn = screen.getByRole('button', { name: 'Save' });
     expect(btn.disabled).toBe(false);
     await userEvent.click(btn);
     expect(onPress).toHaveBeenCalledTimes(1);
@@ -92,7 +100,7 @@ describe('@vanilla-web-starter/ui (pure imperative)', () => {
   });
 
   it('preserves textarea focus across in-place NoteInput updates', async () => {
-    const values           = [];
+    const values = [];
     let field;
     render(() => {
       field = createNoteInput({
@@ -113,7 +121,7 @@ describe('@vanilla-web-starter/ui (pure imperative)', () => {
 
     // Programmatic update preserves focused caret inside NoteInput via setInputValue.
     box.focus();
-    (box).setSelectionRange(1, 1);
+    box.setSelectionRange(1, 1);
     field.update({
       value: 'hello world',
       onChange: () => {},
@@ -121,7 +129,7 @@ describe('@vanilla-web-starter/ui (pure imperative)', () => {
       hint: 'Type...',
       errorMessage: 'Required field',
     });
-    expect((box).selectionStart).toBe(1);
+    expect(box.selectionStart).toBe(1);
     expect(box.getAttribute('aria-invalid')).toBe('true');
     expect(screen.getByText('Required field')).toBeTruthy();
   });

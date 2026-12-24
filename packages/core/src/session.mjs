@@ -9,9 +9,9 @@ let nextOwner = 0;
  * need a primitive key; it is unique within the page and carries no account data.
  */
 export class SessionKey {
-           identity;
-           generation;
-           id;
+  identity;
+  generation;
+  id;
 
   /** @internal Created only by SessionCoordinator. */
   constructor(identity, generation, owner) {
@@ -24,14 +24,14 @@ export class SessionKey {
 
 /** Internal controls for a handle, held only by the coordinator that created it. */
 
-const controls = new WeakMap                               ();
+const controls = new WeakMap();
 
 /** A revocable capability. Check after each await before publishing or mutating. */
 export class SessionHandle {
-           key;
-  #cleanups                 = [];
+  key;
+  #cleanups = [];
   #active = true;
-  #closing                       = null;
+  #closing = null;
 
   /** @internal Created only by SessionCoordinator. */
   constructor(key) {
@@ -63,7 +63,7 @@ export class SessionHandle {
   /** Registers cleanup and returns an idempotent unregister callback for scope teardown. */
   registerCleanup(cleanup) {
     this.requireActive();
-    const entry               = { fn: cleanup };
+    const entry = { fn: cleanup };
     this.#cleanups.push(entry);
     return () => {
       const index = this.#cleanups.indexOf(entry);
@@ -76,7 +76,7 @@ export class SessionHandle {
     let failed = false;
     const pending = [...this.#cleanups].reverse();
     this.#cleanups = [];
-    const retry                 = [];
+    const retry = [];
     for (const entry of pending) {
       try {
         await entry.fn();
@@ -93,9 +93,9 @@ export class SessionHandle {
   }
 }
 
-const signedOut               = Object.freeze({ status: 'signedOut' });
-const transitioning               = Object.freeze({ status: 'transitioning' });
-const closed               = Object.freeze({ status: 'closed' });
+const signedOut = Object.freeze({ status: 'signedOut' });
+const transitioning = Object.freeze({ status: 'transitioning' });
+const closed = Object.freeze({ status: 'closed' });
 
 /**
  * Owns the account boundary, not a backend's authentication protocol.
@@ -105,18 +105,18 @@ const closed               = Object.freeze({ status: 'closed' });
  * authentication and storage effects.
  */
 export class SessionCoordinator {
-           diagnostics;
-           #owner = ++nextOwner;
-           #listeners = new Set                 ();
-           #doneCallbacks = new Set            ();
-  #state               = signedOut;
-  #current                       = null;
-  #tail                = Promise.resolve();
-  #disposing                       = null;
+  diagnostics;
+  #owner = ++nextOwner;
+  #listeners = new Set();
+  #doneCallbacks = new Set();
+  #state = signedOut;
+  #current = null;
+  #tail = Promise.resolve();
+  #disposing = null;
   #generation = 0;
   #disposed = false;
 
-  constructor(options                                = {}) {
+  constructor(options = {}) {
     this.diagnostics = options.diagnostics ?? new Diagnostics();
   }
 
@@ -126,7 +126,7 @@ export class SessionCoordinator {
   }
 
   /** Delivers subsequent transitions. Arrow property so it can be passed as a callback. */
-           subscribe = (listener) => {
+  subscribe = (listener) => {
     if (this.#disposed) return () => {};
     this.#listeners.add(listener);
     return () => {
@@ -148,10 +148,7 @@ export class SessionCoordinator {
     };
   }
 
-  activate(
-    identity,
-    options                                                          = {},
-  ) {
+  activate(identity, options = {}) {
     return this.#transition(identity, options.prepare);
   }
 
@@ -159,10 +156,7 @@ export class SessionCoordinator {
     return this.#transition(null, undefined);
   }
 
-  #transition(
-    identity,
-    prepare,
-  ) {
+  #transition(identity, prepare) {
     if (this.#disposed) return Promise.reject(new Error('SessionCoordinator is closed'));
     const generation = ++this.#generation;
     if (this.#current) controls.get(this.#current)?.revoke();

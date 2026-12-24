@@ -1,7 +1,15 @@
 import { SessionCoordinator } from '../../packages/core/src/index.mjs';
 import { createScope, el } from '../../packages/dom/src/index.mjs';
 import { cleanup, render } from '../../packages/dom/src/testing.mjs';
-import { afterEach, describe, expect, it, screen, userEvent, vi } from '../../tool/browser_test_lib.mjs';
+import {
+  afterEach,
+  describe,
+  expect,
+  it,
+  screen,
+  userEvent,
+  vi,
+} from '../../tool/browser_test_lib.mjs';
 import { createSessionGate } from '../src/app/SessionGate.mjs';
 
 afterEach(cleanup);
@@ -56,10 +64,10 @@ describe('SessionGate', () => {
     render((scope) => mountGate(scope, coordinator).element);
     await coordinator.activate({ accountId: 'A' });
     let release;
-    const lock = new Promise      ((resolve) => {
+    const lock = new Promise((resolve) => {
       release = resolve;
     });
-    coordinator.state.session .registerCleanup(() => lock);
+    coordinator.state.session.registerCleanup(() => lock);
     const switching = coordinator.activate({ accountId: 'B' });
     expect(screen.getByText('switching')).toBeTruthy();
     expect(screen.queryByText('account A')).toBeNull();
@@ -67,7 +75,7 @@ describe('SessionGate', () => {
     await switching;
     expect(screen.getByText('account B')).toBeTruthy();
 
-    coordinator.state.session .registerCleanup(() => {
+    coordinator.state.session.registerCleanup(() => {
       throw new Error('private storage unavailable');
     });
     await coordinator.activate({ accountId: 'A' }).catch(() => {});

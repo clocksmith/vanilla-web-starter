@@ -1,9 +1,5 @@
 import { AppFailure } from '../../../../../packages/core/src/index.mjs';
-import {
-  keyedList,
-  setChildren,
-  shallowEqual,
-} from '../../../../../packages/dom/src/index.mjs';
+import { keyedList, setChildren, shallowEqual } from '../../../../../packages/dom/src/index.mjs';
 import {
   ActionGroup,
   BodyCopy,
@@ -34,15 +30,7 @@ function taskStatusProps(resource) {
   };
 }
 
-export function createTaskListScreen(
-  scope,
-  {
-    session,
-    repository,
-    actions,
-    openTask,
-  },
-) {
+export function createTaskListScreen(scope, { session, repository, actions, openTask }) {
   const refresh = () => void repository?.refreshList().catch(() => {});
   const listSection = Section({ children: null });
   const rows = keyedList(
@@ -87,10 +75,8 @@ export function createTaskListScreen(
     },
     subscribe: (onChange) => repository?.watchList(onChange) ?? (() => {}),
   };
-  const visibleTasks = (data) =>
-    data?.tasks.filter((resource) => resource.task) ?? [];
-  const isLoading = (data) =>
-    data ? data.loading || (!data.loaded && !data.failure) : true;
+  const visibleTasks = (data) => data?.tasks.filter((resource) => resource.task) ?? [];
+  const isLoading = (data) => (data ? data.loading || (!data.loaded && !data.failure) : true);
 
   // Each view binds the slice it shows. Adding a view that reads the list means adding a bind
   // here, not finding and extending a shared render function.
@@ -139,14 +125,7 @@ export function createTaskListScreen(
 
 export function createTaskDetailScreen(
   scope,
-  {
-    session,
-    repository,
-    taskId,
-    actions,
-    rejectNext,
-    loseNext,
-  },
+  { session, repository, taskId, actions, rejectNext, loseNext },
 ) {
   const refresh = () => void repository?.refresh(taskId).catch(() => {});
 

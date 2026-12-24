@@ -1,6 +1,6 @@
 import { mount } from './lifecycle.mjs';
 
-const activeMounts = new Set                                                 ();
+const activeMounts = new Set();
 
 /** Mounts an imperative view into a detached div attached to `document.body` for DOM tests. */
 export function render(build) {

@@ -1,10 +1,4 @@
-import {
-  el,
-  nextId,
-  setAttr,
-  setChildren,
-  setInputValue,
-} from '../../dom/src/index.mjs';
+import { el, nextId, setAttr, setChildren, setInputValue } from '../../dom/src/index.mjs';
 import { ContentArea } from './theme.mjs';
 
 /**
@@ -91,13 +85,7 @@ export function ContentCard({ children }) {
   return el('div', { className: 'ui-card ui-card-padded' }, Section({ children }));
 }
 
-export function BodyCopy({
-  children,
-  tone = 'default',
-  live = false,
-}
-
- ) {
+export function BodyCopy({ children, tone = 'default', live = false }) {
   return el(
     'p',
     {
@@ -180,14 +168,7 @@ export function createNoteInput(initial) {
   });
   const root = el('div', { className: 'ui-field' }, labelEl, textarea, errorEl);
 
-  const update = ({
-    value,
-    onChange,
-    label,
-    hint,
-    readOnly = false,
-    errorMessage,
-  }) => {
+  const update = ({ value, onChange, label, hint, readOnly = false, errorMessage }) => {
     currentChange = onChange;
     labelEl.textContent = label;
     textarea.placeholder = hint;

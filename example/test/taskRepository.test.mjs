@@ -5,17 +5,17 @@ import { expect } from '../../tool/browser_test_lib.mjs';
 import { MemoryTaskServer } from '../src/features/tasks/infrastructure/memoryTaskServer.mjs';
 import { SessionTaskRepository } from '../src/features/tasks/infrastructure/sessionTaskRepository.mjs';
 
-const tick = () => new Promise      ((resolve) => setTimeout(resolve, 0));
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function deferred   () {
+function deferred() {
   let resolve;
-  const promise = new Promise   ((r) => {
+  const promise = new Promise((r) => {
     resolve = r;
   });
   return { promise, resolve };
 }
 
-const task = (overrides                = {}) => ({
+const task = (overrides = {}) => ({
   id: '1',
   title: 'Task',
   revision: 7,
@@ -26,11 +26,11 @@ const task = (overrides                = {}) => ({
 });
 
 /** An API whose list and write responses the test releases by hand. */
-class ControlledApi                    {
-           listResponse = deferred        ();
-           writeResponse = deferred      ();
+class ControlledApi {
+  listResponse = deferred();
+  writeResponse = deferred();
   writes = 0;
-  etags           = [];
+  etags = [];
   list = () => this.listResponse.promise;
   read = async (id) => task({ id });
   complete = (_id, request) => {
@@ -53,7 +53,7 @@ describe('SessionTaskRepository', () => {
 
   const repository = (api) =>
     new SessionTaskRepository({
-      session: coordinator.state.session ,
+      session: coordinator.state.session,
       api,
       newOperationId: () => `operation-${operation++}`,
     });
@@ -77,30 +77,28 @@ describe('SessionTaskRepository', () => {
     api.listResponse.resolve([task()]);
     await refresh;
     const detail = repo.snapshot('1');
-    expect(detail.task .revision).toBe(8);
-    expect(detail.task .completed).toBe(true);
-    expect(detail.task .note).toBe('Original note');
+    expect(detail.task.revision).toBe(8);
+    expect(detail.task.completed).toBe(true);
+    expect(detail.task.note).toBe('Original note');
   });
 
   it('shares optimistic state between list and detail and rolls back a rejection', async () => {
     const server = new MemoryTaskServer({ latencyMs: 5 });
     const repo = repository(server.forAccount(A));
     await repo.refreshList();
-    const lists                     = [];
-    const details                 = [];
+    const lists = [];
+    const details = [];
     const stopList = repo.watchList(() => lists.push(repo.listSnapshot()));
     const stopDetail = repo.watch('1', () => details.push(repo.snapshot('1')));
     server.simulateNextCompletion(A, 'reject');
     await expect(repo.complete('1', 'Draft')).rejects.toBeInstanceOf(AppFailure);
     await tick();
-    expect(lists.some((list) => list.tasks[0] .pending && list.tasks[0] .task .completed)).toBe(
-      true,
-    );
-    expect(details.some((detail) => detail.pending && detail.task .completed)).toBe(true);
-    expect(details.at(-1) .task .completed).toBe(false);
-    expect(lists.at(-1) .tasks[0] .task .completed).toBe(false);
-    expect(details.at(-1) .needsRetry).toBe(false);
-    expect(details.at(-1) .failure).toBe('validation');
+    expect(lists.some((list) => list.tasks[0].pending && list.tasks[0].task.completed)).toBe(true);
+    expect(details.some((detail) => detail.pending && detail.task.completed)).toBe(true);
+    expect(details.at(-1).task.completed).toBe(false);
+    expect(lists.at(-1).tasks[0].task.completed).toBe(false);
+    expect(details.at(-1).needsRetry).toBe(false);
+    expect(details.at(-1).failure).toBe('validation');
     stopList();
     stopDetail();
   });
@@ -116,8 +114,8 @@ describe('SessionTaskRepository', () => {
     await expect(repo.complete('1', 'Changed')).rejects.toMatchObject({ kind: 'conflict' });
     await repo.retryCompletion('1');
     const settled = repo.snapshot('1');
-    expect(settled.task .note).toBe('Original');
-    expect(settled.task .revision).toBe(8);
+    expect(settled.task.note).toBe('Original');
+    expect(settled.task.revision).toBe(8);
     expect(settled.needsRetry).toBe(false);
     expect(server.completionRequests).toBe(2);
   });
@@ -157,7 +155,7 @@ describe('SessionTaskRepository', () => {
     stop();
     expect(repo.subscriberCount).toBe(0);
     await repo.complete('1', 'Done');
-    expect(repo.snapshot('1').task .revision).toBe(8);
+    expect(repo.snapshot('1').task.revision).toBe(8);
   });
 
   it('returns the same snapshot object until the state changes', async () => {
@@ -238,7 +236,7 @@ describe('SessionTaskRepository edge cases', () => {
     await coordinator.activate({ accountId: 'A' });
     const server = new MemoryTaskServer({ latencyMs: 0 });
     const repo = new SessionTaskRepository({
-      session: coordinator.state.session ,
+      session: coordinator.state.session,
       api: server.forAccount({ accountId: 'A' }),
       newOperationId: () => 'op-lost',
       diagnostics: coordinator.diagnostics,
@@ -257,7 +255,7 @@ describe('SessionTaskRepository edge cases', () => {
     // Concurrent initial refreshList + write should still mark list loaded.
     const api = new ControlledApi();
     const raceRepo = new SessionTaskRepository({
-      session: coordinator.state.session ,
+      session: coordinator.state.session,
       api,
       newOperationId: () => 'op-race',
     });
@@ -276,7 +274,7 @@ describe('SessionTaskRepository edge cases', () => {
     // Closing clears any in-flight completion state immediately.
     const lateApi = new ControlledApi();
     const closingRepo = new SessionTaskRepository({
-      session: coordinator.state.session ,
+      session: coordinator.state.session,
       api: lateApi,
       newOperationId: () => 'op-close',
     });
@@ -290,10 +288,10 @@ describe('SessionTaskRepository edge cases', () => {
 
     // Refresh observing someone else's completion clears needsRetry and records conflict.
     let loseNext = true;
-    let externalTask              = null;
+    let externalTask = null;
     const baseApi = server.forAccount({ accountId: 'A' });
     const conflictRepo = new SessionTaskRepository({
-      session: coordinator.state.session ,
+      session: coordinator.state.session,
       api: {
         list: baseApi.list,
         read: async (id) => externalTask ?? baseApi.read(id),

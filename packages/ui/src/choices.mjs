@@ -5,13 +5,10 @@ function setText(node, text) {
 }
 
 /** A labelled group of buttons, exactly one of which is pressed. */
-export function createToggleGroup                  (
-  initial,
-) {
-
+export function createToggleGroup(initial) {
   let props = initial;
   const root = el('div', { className: 'ui-toggle-group', role: 'group' });
-  const buttons = keyedList       (
+  const buttons = keyedList(
     root,
     (entry) => entry.option.value,
     (first) => {
@@ -69,10 +66,9 @@ export function createStatus(initial) {
  * reorder keeps each row's button, and focus stays on the item that had it.
  */
 export function createSelectableList(initial) {
-
   let props = initial;
   const root = el('ul', { className: 'ui-list', role: 'list' });
-  const rows = keyedList                                        (
+  const rows = keyedList(
     root,
     (entry) => entry.item.key,
     (first) => {

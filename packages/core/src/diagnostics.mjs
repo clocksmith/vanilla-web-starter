@@ -1,8 +1,8 @@
 import { failureKinds } from './failure.mjs';
 
-export const diagnosticOperations = ['sessionTransition', 'read', 'refresh', 'submit']         ;
+export const diagnosticOperations = ['sessionTransition', 'read', 'refresh', 'submit'];
 
-export const diagnosticOutcomes = ['succeeded', 'failed', 'cancelled']         ;
+export const diagnosticOutcomes = ['succeeded', 'failed', 'cancelled'];
 
 /** Intentionally accepts no free text, identifiers, URLs or payloads. */
 
@@ -11,7 +11,7 @@ export const diagnosticOutcomes = ['succeeded', 'failed', 'cancelled']         ;
  * smuggles extra properties or free text past the type system still cannot get them out.
  */
 export function serializeDiagnostic(event) {
-  const record                                  = {
+  const record = {
     operation: diagnosticOperations.includes(event.operation) ? event.operation : 'read',
     outcome: diagnosticOutcomes.includes(event.outcome) ? event.outcome : 'failed',
   };
@@ -26,9 +26,9 @@ export function serializeDiagnostic(event) {
 
 /** A failing diagnostic sink cannot interrupt a user operation. */
 export class Diagnostics {
-           #sink;
+  #sink;
 
-  constructor(options                            = {}) {
+  constructor(options = {}) {
     this.#sink = options.sink;
   }
 

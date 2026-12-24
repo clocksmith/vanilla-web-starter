@@ -36,7 +36,9 @@ export default async function smoke(page) {
   await sees('Task details');
   const detailFocus = await page.evaluate(() => document.activeElement?.tagName ?? 'NONE');
   if (detailFocus !== 'H1') {
-    throw new Error(`Expected focus on the task detail heading after opening a task, got: ${detailFocus}`);
+    throw new Error(
+      `Expected focus on the task detail heading after opening a task, got: ${detailFocus}`,
+    );
   }
   await page.focus('textarea');
   await page.expectNoOverflow('account A task detail');

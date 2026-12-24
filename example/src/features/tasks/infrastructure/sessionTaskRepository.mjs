@@ -1,11 +1,5 @@
-import {
-  AppFailure,
-  Diagnostics,
-  failureKindOf,
-} from '../../../../../packages/core/src/index.mjs';
-import {
-  completeTask,
-} from '../domain/task.mjs';
+import { AppFailure, Diagnostics, failureKindOf } from '../../../../../packages/core/src/index.mjs';
+import { completeTask } from '../domain/task.mjs';
 
 /**
  * The example's feature policy for one session: caching, optimistic completion, idempotent retry
@@ -13,21 +7,21 @@ import {
  *
  * Every public method is an arrow property so it can be passed directly as a callback.
  */
-export class SessionTaskRepository                           {
-           #session;
-           #api;
-           #newOperationId;
-           #diagnostics;
-           #listeners = new Set            ();
-           #confirmed = new Map              ();
-           #operations = new Map                    ();
-           #inFlight = new Map                       ();
-           #readFailures = new Map                     ();
-           #failures = new Map                     ();
-           #readGenerations = new Map                ();
-           #loading = new Set        ();
-           #unregisterCleanup;
-  #ids           = [];
+export class SessionTaskRepository {
+  #session;
+  #api;
+  #newOperationId;
+  #diagnostics;
+  #listeners = new Set();
+  #confirmed = new Map();
+  #operations = new Map();
+  #inFlight = new Map();
+  #readFailures = new Map();
+  #failures = new Map();
+  #readGenerations = new Map();
+  #loading = new Set();
+  #unregisterCleanup;
+  #ids = [];
   #listLoaded = false;
   #listLoading = false;
   #listFailure;
@@ -36,12 +30,10 @@ export class SessionTaskRepository                           {
   #closed = false;
   // Snapshots are rebuilt only after a change, so readers get a stable object between changes.
   #version = 0;
-  #listCache                                                      = null;
-           #taskCache = new Map                                                  ();
+  #listCache = null;
+  #taskCache = new Map();
 
-  constructor(options
-
-   ) {
+  constructor(options) {
     this.#session = options.session;
     this.#api = options.api;
     this.#newOperationId = options.newOperationId;
@@ -83,19 +75,19 @@ export class SessionTaskRepository                           {
     };
   }
 
-           watchList = (onChange) =>
+  watchList = (onChange) =>
     this.#watch(onChange, () => {
       if (!this.#listLoaded && !this.#listLoading) void this.refreshList().catch(() => {});
     });
 
-           watch = (id, onChange) =>
+  watch = (id, onChange) =>
     this.#watch(onChange, () => {
       if (!this.#confirmed.has(id) && !this.#loading.has(id)) void this.refresh(id).catch(() => {});
     });
 
-           listSnapshot = () => {
+  listSnapshot = () => {
     if (this.#listCache?.version !== this.#version) {
-      const value                   = {
+      const value = {
         sessionKey: this.#session.key,
         tasks: this.#ids.map((id) => this.snapshot(id)),
         loading: this.#listLoading,
@@ -107,7 +99,7 @@ export class SessionTaskRepository                           {
     return this.#listCache.value;
   };
 
-           snapshot = (id) => {
+  snapshot = (id) => {
     const cached = this.#taskCache.get(id);
     if (cached?.version === this.#version) return cached.value;
     const confirmed = this.#confirmed.get(id);
@@ -118,7 +110,7 @@ export class SessionTaskRepository                           {
     // While a completion is in flight, show its result optimistically.
     const task =
       pending && operation && confirmed ? completeTask(confirmed, operation.note) : confirmed;
-    const value               = {
+    const value = {
       sessionKey: this.#session.key,
       ...(task ? { task } : {}),
       loading: this.#loading.has(id),
@@ -150,7 +142,7 @@ export class SessionTaskRepository                           {
     }
   }
 
-           refreshList = async () => {
+  refreshList = async () => {
     this.#requireActive();
     const generation = ++this.#listGeneration;
     const mutation = this.#mutationGeneration;
@@ -193,7 +185,7 @@ export class SessionTaskRepository                           {
     }
   };
 
-           refresh = async (id) => {
+  refresh = async (id) => {
     this.#requireActive();
     const generation = (this.#readGenerations.get(id) ?? 0) + 1;
     this.#readGenerations.set(id, generation);
@@ -230,7 +222,7 @@ export class SessionTaskRepository                           {
     }
   };
 
-           complete = (id, note) => {
+  complete = (id, note) => {
     try {
       this.#requireActive();
     } catch (error) {
@@ -253,7 +245,7 @@ export class SessionTaskRepository                           {
     return this.#send(id);
   };
 
-           retryCompletion = (id) => {
+  retryCompletion = (id) => {
     try {
       this.#requireActive();
     } catch (error) {
@@ -266,10 +258,10 @@ export class SessionTaskRepository                           {
   };
 
   #send(id) {
-    const operation = this.#operations.get(id) ;
+    const operation = this.#operations.get(id);
     let resolve;
     let reject;
-    const outcome = new Promise      ((res, rej) => {
+    const outcome = new Promise((res, rej) => {
       resolve = res;
       reject = rej;
     });
@@ -284,12 +276,7 @@ export class SessionTaskRepository                           {
   }
 
   /** Never rejects: the outcome is delivered through `resolve` and `reject`. */
-  async #settle(
-    id,
-    operation,
-    resolve,
-    reject,
-  ) {
+  async #settle(id, operation, resolve, reject) {
     const startedAt = Date.now();
     try {
       const task = await this.#api.complete(id, {
@@ -309,7 +296,7 @@ export class SessionTaskRepository                           {
       });
       resolve();
     } catch (error) {
-      const kind              = this.#active ? failureKindOf(error) : 'sessionExpired';
+      const kind = this.#active ? failureKindOf(error) : 'sessionExpired';
       if (this.#active) {
         this.#failures.set(id, kind);
         // Only an uncertain outcome keeps the operation for an identical retry.
@@ -330,7 +317,7 @@ export class SessionTaskRepository                           {
   }
 
   /** Idempotent. Drops all account data and stops delivering changes. */
-           close = () => {
+  close = () => {
     if (this.#closed) return;
     this.#closed = true;
     this.#unregisterCleanup();

@@ -25,14 +25,14 @@ export function followBottom(scroller, mutate) {
  */
 export function createLog(initial) {
   const root = el('div', { className: 'ui-log', tabIndex: 0 });
-  const rows = keyedList                    (
+  const rows = keyedList(
     root,
     (entry) => entry.key,
     (first) => {
       // One text node that only grows while text streams in, so a reader's selection survives.
       const text = root.ownerDocument.createTextNode('');
       const article = el('article', { className: 'ui-log-entry' }, text);
-      let dataKeys           = [];
+      let dataKeys = [];
       const update = (entry) => {
         if (entry.text.startsWith(text.data)) text.appendData(entry.text.slice(text.length));
         else text.data = entry.text;

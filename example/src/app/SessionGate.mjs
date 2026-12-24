@@ -12,11 +12,7 @@ function branchKey(state) {
  * Replaces the entire private subtree (including its navigation, local drafts, and child scope)
  * on every session transition. No state of a previous account can survive into the next one.
  */
-export function createSessionGate(
-  scope,
-  initialState,
-  views,
-) {
+export function createSessionGate(scope, initialState, views) {
   const slot = createSlot();
   let activeKey = null;
   let activeFailure = null;
@@ -30,7 +26,11 @@ export function createSessionGate(
     if (scope.disposed) return;
     const nextKey = branchKey(state);
     const nextFailure = state.status === 'failed' ? (state.failure ?? null) : null;
-    if (nextKey === activeKey && (state.status !== 'failed' || Object.is(nextFailure, activeFailure))) return;
+    if (
+      nextKey === activeKey &&
+      (state.status !== 'failed' || Object.is(nextFailure, activeFailure))
+    )
+      return;
 
     const priorScope = activeScope;
     activeScope = null;

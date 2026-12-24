@@ -29,10 +29,7 @@ export function appendChildren(parent, ...children) {
   }
 }
 
-function collectChildren(
-  children,
-  out                       = [],
-) {
+function collectChildren(children, out = []) {
   for (const child of children) {
     if (child === null || child === undefined || typeof child === 'boolean') continue;
     if (Array.isArray(child)) {
@@ -48,10 +45,7 @@ function collectChildren(
 }
 
 /** Replaces children of `parent`, keeping unchanged DOM nodes attached to preserve focus/state. */
-export function setChildren(
-  parent,
-  ...children
-) {
+export function setChildren(parent, ...children) {
   const items = collectChildren(children);
   const existing = Array.from(parent.childNodes);
   if (
@@ -64,7 +58,7 @@ export function setChildren(
   ) {
     return;
   }
-  const retained = new Set      (items.filter((item) => item instanceof Node));
+  const retained = new Set(items.filter((item) => item instanceof Node));
   for (const node of existing) {
     if (!retained.has(node)) node.parentNode?.removeChild(node);
   }
@@ -89,11 +83,7 @@ export function createSlot() {
 }
 
 /** Sets or removes a DOM attribute based on a typed value (preserving `aria-*="false"`). */
-export function setAttr(
-  element,
-  name,
-  value,
-) {
+export function setAttr(element, name, value) {
   if (value === undefined || value === null || (value === false && !name.startsWith('aria-'))) {
     if (element.hasAttribute(name)) element.removeAttribute(name);
     return;
@@ -103,32 +93,26 @@ export function setAttr(
 }
 
 /** Applies CSS properties (including custom properties like `--ui-seed`) to an HTML or SVG element. */
-export function setStyle(
-  element,
-  style,
-) {
+export function setStyle(element, style) {
   for (const [key, value] of Object.entries(style)) {
     if (value === undefined) {
       if (key.startsWith('--')) element.style.removeProperty(key);
-      else (element.style)[key] = '';
+      else element.style[key] = '';
     } else if (key.startsWith('--')) {
       element.style.setProperty(key, value);
     } else {
-      (element.style)[key] = value;
+      element.style[key] = value;
     }
   }
 }
 
 /** Updates an `<input>` or `<textarea>` value while preserving selection/caret if focused. */
-export function setInputValue(
-  target,
-  nextValue,
-) {
+export function setInputValue(target, nextValue) {
   if (target.value === nextValue) return;
   const focused = target.ownerDocument?.activeElement === target;
-  let start                = null;
-  let end                = null;
-  let dir                                         = null;
+  let start = null;
+  let end = null;
+  let dir = null;
   if (focused) {
     try {
       start = target.selectionStart;
@@ -164,24 +148,16 @@ function applyAttributeProps(node, attrs) {
   }
 }
 
-function applyEventMap                   (
-  node,
-  events,
-  capture,
-) {
+function applyEventMap(node, events, capture) {
   if (!events) return;
   for (const [eventName, handler] of Object.entries(events)) {
     if (typeof handler === 'function') {
-      node.addEventListener(
-        eventName,
-        handler,
-        capture ? { capture: true } : undefined,
-      );
+      node.addEventListener(eventName, handler, capture ? { capture: true } : undefined);
     }
   }
 }
 
-function applyCommonProps                   (node, props) {
+function applyCommonProps(node, props) {
   if (props.className !== undefined) node.setAttribute('class', props.className);
   if (props.id !== undefined) node.id = props.id;
   if (props.role !== undefined) node.setAttribute('role', props.role);
@@ -236,16 +212,13 @@ const ORDERED_ELEMENT_PROPS = [
   'height',
   'checked',
   'value',
-]         ;
+];
 
-const PROP_DOM_ALIASES                                   = {
+const PROP_DOM_ALIASES = {
   autoComplete: 'autocomplete',
 };
 
-function applyElementProps                                       (
-  node,
-  props,
-) {
+function applyElementProps(node, props) {
   const bag = node;
   const input = props;
   for (const key of ORDERED_ELEMENT_PROPS) {
@@ -266,11 +239,7 @@ function applyElementProps                                       (
  * Creates a real HTML element, applies its properties and event listeners, and appends children.
  * Returns the concrete DOM element directly.
  */
-export function el                                       (
-  tag,
-  props,
-  ...children
-) {
+export function el(tag, props, ...children) {
   const node = document.createElement(tag);
   if (props) {
     applyElementProps(node, props);
@@ -279,18 +248,14 @@ export function el                                       (
   appendChildren(node, ...children);
   // Apply `<select>` value after option children exist so the matching option stays selected.
   if (props?.value !== undefined && tag === 'select') {
-    (node).value = String(props.value);
+    node.value = String(props.value);
   }
   props?.ref?.(node);
   return node;
 }
 
 /** Creates an SVG element inside `SVG_NS`, applies shared props/listeners, and appends children. */
-export function svg                                      (
-  tag,
-  props,
-  ...children
-) {
+export function svg(tag, props, ...children) {
   const node = document.createElementNS(SVG_NS, tag);
   if (props) {
     applyCommonProps(node, props);
@@ -301,8 +266,8 @@ export function svg                                      (
 }
 
 function computeLis(seq) {
-  const tails           = [];
-  const prev = new Array        (seq.length).fill(-1);
+  const tails = [];
+  const prev = new Array(seq.length).fill(-1);
   for (let i = 0; i < seq.length; i += 1) {
     const val = seq[i] ?? -1;
     if (val < 0) continue;
@@ -316,7 +281,7 @@ function computeLis(seq) {
     if (lo > 0) prev[i] = tails[lo - 1] ?? -1;
     tails[lo] = i;
   }
-  const out = new Array        (tails.length);
+  const out = new Array(tails.length);
   let k = tails.length ? (tails[tails.length - 1] ?? -1) : -1;
   for (let idx = tails.length - 1; idx >= 0; idx -= 1) {
     out[idx] = k;
@@ -330,12 +295,8 @@ function computeLis(seq) {
  * Uses LIS ordering so surviving elements (and focus inside them) stay anchored when possible.
  * `createRow(item)` must show its first item itself; `row.update` runs only for later items.
  */
-export function keyedList                                        (
-  container,
-  keyOf,
-  createRow,
-) {
-  const rows = new Map           ();
+export function keyedList(container, keyOf, createRow) {
+  const rows = new Map();
   return {
     get: (key) => rows.get(key),
     update(items) {
@@ -348,15 +309,15 @@ export function keyedList                                        (
           rows.delete(key);
         }
       }
-      const oldIndexByEl = new Map                 ();
+      const oldIndexByEl = new Map();
       for (let i = 0; i < container.children.length; i += 1) {
-        oldIndexByEl.set(container.children[i] , i);
+        oldIndexByEl.set(container.children[i], i);
       }
-      const nextRows      = new Array(items.length);
-      const oldIndices           = new Array(items.length);
+      const nextRows = new Array(items.length);
+      const oldIndices = new Array(items.length);
       for (let i = 0; i < items.length; i += 1) {
-        const item = items[i] ;
-        const key = nextKeys[i] ;
+        const item = items[i];
+        const key = nextKeys[i];
         let row = rows.get(key);
         if (!row) {
           row = createRow(item);
@@ -376,7 +337,10 @@ export function keyedList                                        (
       let selStart = null;
       let selEnd = null;
       let selDir = null;
-      if (focused && (focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement)) {
+      if (
+        focused &&
+        (focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement)
+      ) {
         try {
           selStart = focused.selectionStart;
           selEnd = focused.selectionEnd;

@@ -16,8 +16,8 @@ describe('composition', () => {
   it('creates one repository per session and closes the previous one on switch and sign-out', async () => {
     const coordinator = new SessionCoordinator();
     const server = new MemoryTaskServer({ latencyMs: 0 });
-    const created                          = [];
-    const services              = {
+    const created = [];
+    const services = {
       coordinator,
       createTaskRepository: (session) => {
         const repository = new SessionTaskRepository({
@@ -29,7 +29,7 @@ describe('composition', () => {
         return repository;
       },
     };
-    let provided                        = null;
+    let provided = null;
     const open = () => created.filter((repository) => !repository.isClosed);
 
     render((scope) => {
@@ -70,7 +70,7 @@ describe('composition', () => {
   });
 
   it('boots cleanly and disposes its coordinator on unmount', async () => {
-    const created                = [];
+    const created = [];
     const createServices = () => {
       const services = createDemoServices({ latencyMs: 0 });
       created.push(services);
@@ -81,10 +81,10 @@ describe('composition', () => {
       expect(screen.getByRole('button', { name: Strings.accountA })).toBeTruthy(),
     );
     expect(created.map((services) => services.coordinator.state.status)).toEqual(['signedOut']);
-    await created[0] .coordinator.activate({ accountId: 'A' });
-    const session = created[0] .coordinator.state.session ;
+    await created[0].coordinator.activate({ accountId: 'A' });
+    const session = created[0].coordinator.state.session;
     unmount();
     await waitFor(() => expect(session.isActive).toBe(false));
-    expect(created[0] .coordinator.state.status).toBe('closed');
+    expect(created[0].coordinator.state.status).toBe('closed');
   });
 });

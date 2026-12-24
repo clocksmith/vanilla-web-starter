@@ -5,12 +5,9 @@ import { isComposingKey, isPrimaryModifier } from './keys.mjs';
 /** Applies the label, hint and error wiring shared by the text field and the composer. */
 function describeField(
   control,
-  parts
+  parts,
 
-   ,
-  text
-
-   ,
+  text,
 ) {
   const { labelEl, hintEl, errorEl } = parts;
   if (labelEl.textContent !== text.label) labelEl.textContent = text.label;

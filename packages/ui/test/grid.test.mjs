@@ -1,8 +1,19 @@
 import { cleanup, render } from '../../dom/src/testing.mjs';
-import { afterEach, beforeEach, describe, expect, fireEvent, it, screen, userEvent, vi, within } from '../../../tool/browser_test_lib.mjs';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  fireEvent,
+  it,
+  screen,
+  userEvent,
+  vi,
+  within,
+} from '../../../tool/browser_test_lib.mjs';
 import { createGrid } from '../src/index.mjs';
 
-const columns               = [
+const columns = [
   { key: 'name', label: 'Name', readOnly: true },
   { key: 'qty', label: 'Qty', editable: true, align: 'end' },
   { key: 'note', label: 'Note', editable: true },
@@ -14,8 +25,8 @@ const makeRows = (count = 3) =>
     cells: { name: `Item ${i + 1}`, qty: String(i + 1), note: '' },
   }));
 
-function setup(overrides                     = {}) {
-  const props            = {
+function setup(overrides = {}) {
+  const props = {
     label: 'Stock',
     columns,
     rows: makeRows(),
@@ -25,8 +36,8 @@ function setup(overrides                     = {}) {
   const grid = createGrid(props);
   render(() => grid.element);
   const cell = (rowKey, columnKey) => {
-    const row = grid.element.querySelectorAll('tbody tr')[Number(rowKey.slice(1)) - 1] ;
-    return row.children[columns.findIndex((c) => c.key === columnKey)]               ;
+    const row = grid.element.querySelectorAll('tbody tr')[Number(rowKey.slice(1)) - 1];
+    return row.children[columns.findIndex((c) => c.key === columnKey)];
   };
   const selected = () => screen.getAllByRole('gridcell', { selected: true });
   return { grid, props, cell, selected };
@@ -50,7 +61,7 @@ describe('createGrid', () => {
     ]);
     const rows = screen.getAllByRole('row');
     expect(rows.map((row) => row.getAttribute('aria-rowindex'))).toEqual(['1', '2', '3', '4']);
-    expect(within(rows[2] ).getByRole('gridcell', { name: 'Item 2' })).toBe(cell('r2', 'name'));
+    expect(within(rows[2]).getByRole('gridcell', { name: 'Item 2' })).toBe(cell('r2', 'name'));
     expect(cell('r2', 'qty').getAttribute('aria-colindex')).toBe('2');
     expect(cell('r2', 'name').getAttribute('aria-readonly')).toBe('true');
     expect(cell('r2', 'qty').hasAttribute('aria-readonly')).toBe(false);
@@ -98,7 +109,7 @@ describe('createGrid', () => {
     const { grid, cell } = setup({ onCommit, editText: () => '=1' });
     await userEvent.click(cell('r1', 'qty'));
     await userEvent.keyboard('{Enter}');
-    const editor = screen.getByRole                  ('textbox', { name: 'Edit qty of r1' });
+    const editor = screen.getByRole('textbox', { name: 'Edit qty of r1' });
     expect(document.activeElement).toBe(editor);
     expect(editor.value).toBe('=1');
     await userEvent.keyboard('2{Enter}');
@@ -113,10 +124,10 @@ describe('createGrid', () => {
     const { cell } = setup();
     await userEvent.click(cell('r2', 'qty'));
     await userEvent.keyboard('{F2}');
-    expect(screen.getByRole                  ('textbox').value).toBe('2');
+    expect(screen.getByRole('textbox').value).toBe('2');
     await userEvent.keyboard('{Escape}');
     await userEvent.keyboard('75');
-    expect(screen.getByRole                  ('textbox').value).toBe('75');
+    expect(screen.getByRole('textbox').value).toBe('75');
   });
 
   it('commits with Tab and Shift+Tab and moves sideways', async () => {
@@ -145,13 +156,11 @@ describe('createGrid', () => {
   });
 
   it('keeps the editor open and invalid when the commit is refused', async () => {
-    const onCommit = vi.fn((_cell, text) =>
-      text === 'bad' ? 'Not a number' : text !== 'no',
-    );
+    const onCommit = vi.fn((_cell, text) => (text === 'bad' ? 'Not a number' : text !== 'no'));
     const { cell } = setup({ onCommit });
     await userEvent.click(cell('r1', 'qty'));
     await userEvent.keyboard('bad{Enter}');
-    const editor = screen.getByRole                  ('textbox');
+    const editor = screen.getByRole('textbox');
     expect(editor.getAttribute('aria-invalid')).toBe('true');
     expect(editor.title).toBe('Not a number');
     expect(document.activeElement).toBe(editor);
@@ -172,7 +181,7 @@ describe('createGrid', () => {
     const { cell } = setup({ onCommit });
     await userEvent.click(cell('r1', 'note'));
     fireEvent.keyDown(cell('r1', 'note'), { key: 'Process', keyCode: 229 });
-    const editor = screen.getByRole                  ('textbox');
+    const editor = screen.getByRole('textbox');
     expect(editor.value).toBe('');
     fireEvent.compositionStart(editor);
     fireEvent.keyDown(editor, { key: 'Enter' });
@@ -193,7 +202,7 @@ describe('createGrid', () => {
     expect(cell('r2', 'note').firstChild).toBe(untouched);
     await userEvent.click(cell('r1', 'qty'));
     await userEvent.keyboard('{Enter}7');
-    const editor = screen.getByRole                  ('textbox');
+    const editor = screen.getByRole('textbox');
     grid.setCell('r1', 'qty', '100');
     grid.setCell('r2', 'qty', '200');
     expect(document.activeElement).toBe(editor);
@@ -245,9 +254,9 @@ describe('createGrid', () => {
     const rows = makeRows();
     const focused = cell('r3', 'qty');
     await userEvent.click(focused);
-    grid.update({ ...props, rows: [rows[2] , rows[0] , rows[1] ] });
+    grid.update({ ...props, rows: [rows[2], rows[0], rows[1]] });
     expect(document.activeElement).toBe(focused);
-    expect(focused.parentElement .getAttribute('aria-rowindex')).toBe('2');
+    expect(focused.parentElement.getAttribute('aria-rowindex')).toBe('2');
     grid.update({ ...props, rows: [{ key: 'n1', cells: { name: 'New', qty: '0' } }] });
     expect(grid.getActive()).toEqual({ rowKey: 'n1', columnKey: 'name' });
     expect(screen.getByRole('grid').getAttribute('aria-rowcount')).toBe('2');

@@ -6,9 +6,13 @@ export function createCounter(scope) {
   const button = el('button', { type: 'button' }, 'Add one');
 
   scope.listen(button, 'click', () => count.set((n) => n + 1));
-  scope.bind(count, (n) => n, (n) => {
-    value.textContent = String(n);
-  });
+  scope.bind(
+    count,
+    (n) => n,
+    (n) => {
+      value.textContent = String(n);
+    },
+  );
 
   return el('main', {}, el('h1', {}, 'Counter'), value, ' ', button);
 }

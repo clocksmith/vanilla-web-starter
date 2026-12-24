@@ -5,9 +5,9 @@
  * place in the app.
  */
 
-export function createHistory   ({ limit = 500 }                              = {}) {
-  const done      = [];
-  const undone      = [];
+export function createHistory({ limit = 500 } = {}) {
+  const done = [];
+  const undone = [];
   return {
     get canUndo() {
       return done.length > 0;

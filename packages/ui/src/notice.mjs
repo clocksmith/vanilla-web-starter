@@ -4,9 +4,9 @@ import { el, fragment } from '../../dom/src/index.mjs';
  * Hosts brief confirmations for everything inside it. The message region stays in the document, so
  * assistive technology announces each new notice without focus moving.
  */
-export function createNoticeHost(scope, options                    = {}) {
+export function createNoticeHost(scope, options = {}) {
   const duration = options.durationMs ?? 4000;
-  let cancelTimer                      = null;
+  let cancelTimer = null;
 
   const region = el('div', {
     className: 'ui-notice',
@@ -15,7 +15,7 @@ export function createNoticeHost(scope, options                    = {}) {
     dataset: { visible: false },
   });
 
-  const notify         = (next) => {
+  const notify = (next) => {
     if (scope.disposed) return;
     cancelTimer?.();
     cancelTimer = null;

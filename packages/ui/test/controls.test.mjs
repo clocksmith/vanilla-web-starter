@@ -1,6 +1,17 @@
 import { el } from '../../dom/src/index.mjs';
 import { cleanup, render } from '../../dom/src/testing.mjs';
-import { afterEach, beforeEach, describe, expect, fireEvent, it, screen, userEvent, vi, within } from '../../../tool/browser_test_lib.mjs';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  fireEvent,
+  it,
+  screen,
+  userEvent,
+  vi,
+  within,
+} from '../../../tool/browser_test_lib.mjs';
 import {
   createComposer,
   createLog,
@@ -60,9 +71,9 @@ describe('isPrimaryModifier and isComposingKey', () => {
 });
 
 describe('createTextField', () => {
-  function setup(overrides                          = {}) {
+  function setup(overrides = {}) {
     const onChange = vi.fn();
-    const props                 = { label: 'Search', value: '', onChange, ...overrides };
+    const props = { label: 'Search', value: '', onChange, ...overrides };
     const field = createTextField(props);
     render(() => field.element);
     return { field, props, onChange };
@@ -79,7 +90,7 @@ describe('createTextField', () => {
 
   it('keeps focus and caret when the value is updated from outside', async () => {
     const { field, props } = setup({ value: 'hello' });
-    const input = screen.getByRole                  ('textbox', { name: 'Search' });
+    const input = screen.getByRole('textbox', { name: 'Search' });
     input.focus();
     input.setSelectionRange(2, 2);
     field.update({ ...props, value: 'hello world' });
@@ -90,7 +101,7 @@ describe('createTextField', () => {
 
   it('clears on Escape only when asked to', async () => {
     const { field, props, onChange } = setup({ value: 'abc' });
-    const input = screen.getByRole                  ('textbox', { name: 'Search' });
+    const input = screen.getByRole('textbox', { name: 'Search' });
     await userEvent.type(input, '{Escape}');
     expect(input.value).toBe('abc');
     field.update({ ...props, value: 'abc', clearOnEscape: true });
@@ -118,10 +129,10 @@ describe('createTextField', () => {
 });
 
 describe('createComposer', () => {
-  function setup(overrides                         = {}) {
+  function setup(overrides = {}) {
     const onSubmit = vi.fn();
     const onChange = vi.fn();
-    const props                = {
+    const props = {
       label: 'Reply',
       value: 'hi',
       submitLabel: 'Send',
@@ -132,7 +143,7 @@ describe('createComposer', () => {
     };
     const composer = createComposer(props);
     render(() => composer.element);
-    const input = screen.getByRole                     ('textbox', { name: 'Reply' });
+    const input = screen.getByRole('textbox', { name: 'Reply' });
     return { composer, props, onSubmit, onChange, input };
   }
 
@@ -151,7 +162,7 @@ describe('createComposer', () => {
 
   it('disables the button and ignores the shortcut when it cannot submit or is pending', async () => {
     const { composer, props, onSubmit, input } = setup({ canSubmit: false });
-    const button = screen.getByRole                   ('button', { name: 'Send' });
+    const button = screen.getByRole('button', { name: 'Send' });
     expect(button.disabled).toBe(true);
     await userEvent.type(input, '{Control>}{Enter}{/Control}');
     composer.update({ ...props, canSubmit: true, pending: true });
@@ -203,7 +214,7 @@ describe('createToggleGroup', () => {
   const options = [
     { value: 'all', label: 'All' },
     { value: 'unread', label: 'Unread' },
-  ]         ;
+  ];
 
   it('keeps exactly one button pressed and reports a new choice', async () => {
     const onChange = vi.fn();
@@ -223,7 +234,7 @@ describe('createToggleGroup', () => {
 
   it('updates options in place and stays stable over repeated updates', () => {
     const onChange = vi.fn();
-    const group = createToggleGroup        ({ label: 'Filter', options, value: 'all', onChange });
+    const group = createToggleGroup({ label: 'Filter', options, value: 'all', onChange });
     render(() => group.element);
     const all = screen.getByRole('button', { name: 'All' });
     group.update({
@@ -238,7 +249,7 @@ describe('createToggleGroup', () => {
     expect(screen.getByRole('button', { name: 'Everything' })).toBe(all);
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Done', 'Everything']);
     expectStable(group.element, (i) =>
-      group.update({ label: 'Filter', options, value: options[(i + 2) % 2] .value, onChange }),
+      group.update({ label: 'Filter', options, value: options[(i + 2) % 2].value, onChange }),
     );
   });
 });
@@ -257,7 +268,7 @@ describe('createStatus', () => {
 });
 
 describe('createSelectableList', () => {
-  const items                   = [
+  const items = [
     { key: 'a', label: 'Alpha', detail: 'First line', marker: 'unread' },
     { key: 'b', label: 'Beta' },
     { key: 'c', label: 'Gamma' },
@@ -285,11 +296,11 @@ describe('createSelectableList', () => {
     const { list, props, root } = setup();
     const gamma = within(root).getByRole('button', { name: 'Gamma' });
     gamma.focus();
-    list.update({ ...props, items: [items[2] , items[0] , items[1] ], currentKey: 'c' });
+    list.update({ ...props, items: [items[2], items[0], items[1]], currentKey: 'c' });
     expect(document.activeElement).toBe(gamma);
     expect(gamma.getAttribute('aria-current')).toBe('true');
     expect(within(root).getAllByRole('button')[0]).toBe(gamma);
-    list.update({ ...props, items: [items[1] , items[2] ] });
+    list.update({ ...props, items: [items[1], items[2]] });
     expect(document.activeElement).toBe(gamma);
     expect(within(root).getAllByRole('listitem')).toHaveLength(2);
   });
@@ -297,9 +308,9 @@ describe('createSelectableList', () => {
   it('updates one row through get without touching the others', () => {
     const { list, root } = setup();
     const before = within(root).getAllByRole('button');
-    list.get('b') .setItem({ key: 'b', label: 'Beta', marker: '2 new' });
+    list.get('b').setItem({ key: 'b', label: 'Beta', marker: '2 new' });
     expect(within(root).getByRole('button', { name: 'Beta 2 new' })).toBe(before[1]);
-    expect(before[1] .getAttribute('aria-current')).toBe('true');
+    expect(before[1].getAttribute('aria-current')).toBe('true');
     expect(within(root).getAllByRole('button')).toEqual(before);
     expect(list.get('missing')).toBeUndefined();
 
@@ -312,8 +323,8 @@ describe('createSelectableList', () => {
     expectStable(list.element, (i) =>
       list.update({
         ...props,
-        items: i % 2 === 0 ? items : [items[2] , items[1] , items[0] ],
-        currentKey: items[(i + 3) % 3] .key,
+        items: i % 2 === 0 ? items : [items[2], items[1], items[0]],
+        currentKey: items[(i + 3) % 3].key,
       }),
     );
   });
@@ -350,7 +361,7 @@ describe('followBottom and createLog', () => {
     expect(scroller.scrollTop).toBe(120);
   });
 
-  const entries             = [
+  const entries = [
     { key: 'm1', text: 'Hello', label: 'Ada', data: { kind: 'incoming' } },
     { key: 'm2', text: 'Thinking', label: 'Bot', busy: true, data: { kind: 'outgoing' } },
   ];
@@ -366,7 +377,7 @@ describe('followBottom and createLog', () => {
       label: 'Messages',
       role: 'log',
       entries: [
-        entries[0] ,
+        entries[0],
         { key: 'm2', text: 'Thinking', label: 'Bot', data: { stopped: 'true' } },
       ],
     });
@@ -378,13 +389,13 @@ describe('followBottom and createLog', () => {
   it('grows an entry by appending to its one text node', () => {
     const log = createLog({ label: 'Messages', entries });
     render(() => log.element);
-    const entry = log.get('m2') ;
+    const entry = log.get('m2');
     const text = entry.firstChild;
     expect(log.appendText('m2', ' harder')).toBe(true);
     expect(log.appendText('nope', 'x')).toBe(false);
     log.update({
       label: 'Messages',
-      entries: [entries[0] , { ...entries[1] , text: 'Thinking harder!' }],
+      entries: [entries[0], { ...entries[1], text: 'Thinking harder!' }],
     });
     expect(log.get('m2')).toBe(entry);
     expect(entry.childNodes).toHaveLength(1);
@@ -413,7 +424,7 @@ describe('followBottom and createLog', () => {
   it('replaces the whole set of entries without leaving nodes or listeners behind', () => {
     const log = createLog({ label: 'Messages', entries });
     render(() => log.element);
-    const other             = [{ key: 'x1', text: 'Other conversation' }];
+    const other = [{ key: 'x1', text: 'Other conversation' }];
     log.update({ label: 'Messages', entries: other });
     expect(log.element.textContent).toBe('Other conversation');
     expect(log.get('m1')).toBeUndefined();

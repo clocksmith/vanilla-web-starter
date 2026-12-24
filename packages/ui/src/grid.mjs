@@ -1,8 +1,7 @@
 import { el, keyedList, setAttr } from '../../dom/src/index.mjs';
 import { isComposingKey, isPrimaryModifier } from './keys.mjs';
 
-const sameCell = (a, b) =>
-  a?.rowKey === b?.rowKey && a?.columnKey === b?.columnKey;
+const sameCell = (a, b) => a?.rowKey === b?.rowKey && a?.columnKey === b?.columnKey;
 const clamp = (index, length) => Math.max(0, Math.min(length - 1, index));
 
 /**
@@ -13,16 +12,16 @@ const clamp = (index, length) => Math.max(0, Math.min(length - 1, index));
  */
 export function createGrid(initial) {
   let props = initial;
-  let columns                        = [];
-  let rowKeys           = [];
-  let active                  = null;
+  let columns = [];
+  let rowKeys = [];
+  let active = null;
   let ready = false;
-  let editor                          = null;
+  let editor = null;
   /** What the edited cell shows again once the editor closes. */
   let restoreText = '';
   let restoreChanged = false;
   let composing = false;
-  const refs = new WeakMap                   ();
+  const refs = new WeakMap();
 
   const headerRow = el('tr', { role: 'row', attrs: { 'aria-rowindex': 1 } });
   const body = el('tbody');
@@ -65,12 +64,12 @@ export function createGrid(initial) {
   );
   const page = table.ownerDocument;
 
-  const rows = keyedList                   (
+  const rows = keyedList(
     body,
     (entry) => entry.row.key,
     (entry) => {
       const rowKey = entry.row.key;
-      const cells = new Map                              ();
+      const cells = new Map();
       const tr = el('tr', { role: 'row' });
       columns.forEach((column, index) => {
         const cell = el('td', {
@@ -85,7 +84,7 @@ export function createGrid(initial) {
       const update = ({ row, index }) => {
         setAttr(tr, 'aria-rowindex', index + 2);
         for (const column of columns) {
-          const cell = cells.get(column.key) ;
+          const cell = cells.get(column.key);
           setAttr(cell, 'aria-readonly', column.readOnly ? 'true' : undefined);
           setAttr(cell, 'data-align', column.align === 'end' ? 'end' : undefined);
           writeCell(cell, row.cells[column.key] ?? '');
@@ -281,7 +280,7 @@ export function createGrid(initial) {
       );
     }
     columns.forEach((column, index) => {
-      const heading = headerRow.children[index] ;
+      const heading = headerRow.children[index];
       if (heading.textContent !== column.label) heading.textContent = column.label;
       setAttr(heading, 'data-align', column.align === 'end' ? 'end' : undefined);
     });

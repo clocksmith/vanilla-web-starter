@@ -2,18 +2,18 @@ import { afterEach, describe, it } from 'node:test';
 import { expect } from '../../../tool/browser_test_lib.mjs';
 import { AppFailure, SessionCoordinator } from '../src/index.mjs';
 
-const tick = () => new Promise      ((resolve) => setTimeout(resolve, 0));
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function deferred          () {
+function deferred() {
   let resolve;
-  const promise = new Promise   ((r) => {
+  const promise = new Promise((r) => {
     resolve = r;
   });
   return { promise, resolve };
 }
 
 describe('SessionCoordinator', () => {
-  const coordinators                       = [];
+  const coordinators = [];
   const create = () => {
     const coordinator = new SessionCoordinator();
     coordinators.push(coordinator);
@@ -26,7 +26,7 @@ describe('SessionCoordinator', () => {
   it('revokes synchronously on a switch and waits for cleanup', async () => {
     const coordinator = create();
     await coordinator.activate({ accountId: 'A' });
-    const old = coordinator.state.session ;
+    const old = coordinator.state.session;
     const cleanup = deferred();
     old.registerCleanup(() => cleanup.promise);
     const switching = coordinator.activate({ accountId: 'B' });
@@ -37,26 +37,26 @@ describe('SessionCoordinator', () => {
     expect(coordinator.state.session).toBeUndefined();
     cleanup.resolve();
     await switching;
-    expect(coordinator.state.session .key.identity.accountId).toBe('B');
+    expect(coordinator.state.session.key.identity.accountId).toBe('B');
   });
 
   it('gives the same account and a tenant change distinct session keys', async () => {
     const coordinator = create();
     const identity = { accountId: 'A', tenantId: 'one' };
     await coordinator.activate(identity);
-    const first = coordinator.state.session .key;
+    const first = coordinator.state.session.key;
     await coordinator.signOut();
     await coordinator.activate(identity);
-    const second = coordinator.state.session .key;
+    const second = coordinator.state.session.key;
     await coordinator.activate({ accountId: 'A', tenantId: 'two' });
-    const third = coordinator.state.session .key;
+    const third = coordinator.state.session.key;
     expect(first).not.toBe(second);
     expect(second).not.toBe(third);
     expect(new Set([first.id, second.id, third.id]).size).toBe(3);
     // Keys from another coordinator never collide, and the id carries no account data.
     const other = create();
     await other.activate(identity);
-    expect(other.state.session .key.id).not.toBe(first.id);
+    expect(other.state.session.key.id).not.toBe(first.id);
     expect(first.id).not.toContain('A');
   });
 
@@ -64,7 +64,7 @@ describe('SessionCoordinator', () => {
     const coordinator = create();
     const entered = deferred();
     const release = deferred();
-    const readyAccounts           = [];
+    const readyAccounts = [];
     coordinator.watch((state) => {
       if (state.session) readyAccounts.push(state.session.key.identity.accountId);
     });
@@ -93,10 +93,10 @@ describe('SessionCoordinator', () => {
     await coordinator.activate({ accountId: 'A' });
     let attempts = 0;
     let otherCleanup = 0;
-    coordinator.state.session .registerCleanup(() => {
+    coordinator.state.session.registerCleanup(() => {
       if (++attempts === 1) throw new Error('private storage unavailable');
     });
-    coordinator.state.session .registerCleanup(() => {
+    coordinator.state.session.registerCleanup(() => {
       otherCleanup++;
     });
     const failed = coordinator.activate({ accountId: 'B' });
@@ -116,13 +116,13 @@ describe('SessionCoordinator', () => {
   it('revokes pending work and ends subscriptions on dispose', async () => {
     const coordinator = new SessionCoordinator();
     await coordinator.activate({ accountId: 'A' });
-    const handle = coordinator.state.session ;
+    const handle = coordinator.state.session;
     let cleaned = 0;
     handle.registerCleanup(() => {
       cleaned++;
     });
     const done = deferred();
-    const seen                           = [];
+    const seen = [];
     coordinator.watch((state) => seen.push(state.status), done.resolve);
     const closing = coordinator.dispose();
     expect(handle.isActive).toBe(false);
@@ -133,7 +133,7 @@ describe('SessionCoordinator', () => {
     expect(seen).toEqual(['ready', 'closed']);
     await expect(coordinator.activate({ accountId: 'B' })).rejects.toThrow('closed');
     // A late subscriber gets nothing further and cannot keep the coordinator alive.
-    const late           = [];
+    const late = [];
     coordinator.subscribe((state) => late.push(state.status))();
     expect(late).toEqual([]);
   });
@@ -150,8 +150,8 @@ describe('SessionCoordinator', () => {
   it('unregisters cleanups, preserves LIFO retry order, and lets failed dispose retry', async () => {
     const coordinator = new SessionCoordinator();
     await coordinator.activate({ accountId: 'A' });
-    const session = coordinator.state.session ;
-    const order           = [];
+    const session = coordinator.state.session;
+    const order = [];
     let failFirst = true;
     let failSecond = true;
     session.registerCleanup(() => {
@@ -260,7 +260,12 @@ describe('SessionCoordinator', () => {
 
     await expect(coordinator.signOut()).rejects.toThrow('transition listener boom');
     expect(cleaned).toBe(1);
-    expect(seen).toEqual(['first:transitioning', 'second:transitioning', 'first:signedOut', 'second:signedOut']);
+    expect(seen).toEqual([
+      'first:transitioning',
+      'second:transitioning',
+      'first:signedOut',
+      'second:signedOut',
+    ]);
 
     offFirst();
     await coordinator.activate({ accountId: 'B' });

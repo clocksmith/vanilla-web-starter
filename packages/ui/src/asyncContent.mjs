@@ -6,7 +6,7 @@ import { el, setChildren } from '../../dom/src/index.mjs';
  */
 export function createAsyncContent(initial) {
   let currentRetry = initial.onRetry;
-  let currentContent           = undefined;
+  let currentContent = undefined;
 
   const progress = el('progress', { className: 'ui-progress' });
   const contentSlot = el('div');
@@ -59,7 +59,7 @@ export function createAsyncContent(initial) {
       errorRegion.replaceChildren();
     }
 
-    const children         = [];
+    const children = [];
     if (loading) children.push(progress);
     if (hasContent) children.push(contentSlot);
     else if (!loading && !errorMessage) children.push(emptyText);

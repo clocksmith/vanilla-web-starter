@@ -16,7 +16,7 @@ export function shallowEqual(a, b) {
   if (keysA.length !== Object.keys(b).length) return false;
   for (const key of keysA) {
     if (!Object.prototype.hasOwnProperty.call(b, key)) return false;
-    if (!Object.is((a)[key], (b)[key])) {
+    if (!Object.is(a[key], b[key])) {
       return false;
     }
   }
@@ -26,10 +26,10 @@ export function shallowEqual(a, b) {
 /** Creates a standalone cleanup scope. */
 export function createScope() {
   let isDisposed = false;
-  let abortController                         = null;
-  const cleanups = new Set          ();
+  let abortController = null;
+  const cleanups = new Set();
 
-  const scope        = {
+  const scope = {
     get disposed() {
       return isDisposed;
     },
@@ -50,12 +50,7 @@ export function createScope() {
         cleanups.delete(fn);
       };
     },
-    listen(
-      target,
-      type,
-      listener,
-      options,
-    ) {
+    listen(target, type, listener, options) {
       if (isDisposed) return () => {};
       const wrapped = listener;
       target.addEventListener(type, wrapped, options);
@@ -66,10 +61,7 @@ export function createScope() {
       cleanups.add(off);
       return off;
     },
-    subscribe                     (
-      register,
-      listener,
-    ) {
+    subscribe(register, listener) {
       if (isDisposed) return () => {};
       let active = true;
       const unsub = register((...args) => {
@@ -89,12 +81,7 @@ export function createScope() {
       cleanups.add(off);
       return off;
     },
-    bind      (
-      source,
-      select,
-      apply,
-      equals                          = Object.is,
-    ) {
+    bind(source, select, apply, equals = Object.is) {
       if (isDisposed) return () => {};
       let current = select(source.get());
       if (isDisposed) return () => {};
@@ -194,10 +181,10 @@ export function createScope() {
       abortController?.abort();
       const snapshot = [...cleanups];
       cleanups.clear();
-      let firstError          = undefined;
+      let firstError = undefined;
       for (let i = snapshot.length - 1; i >= 0; i -= 1) {
         try {
-          snapshot[i] ();
+          snapshot[i]();
         } catch (error) {
           if (firstError === undefined) firstError = error;
         }
@@ -212,13 +199,13 @@ export function createScope() {
 const MAX_FLUSH_WAVES = 100;
 let batchDepth = 0;
 let isDraining = false;
-const pendingFlushers = new Set            ();
+const pendingFlushers = new Set();
 
 function drainFlushers() {
   if (isDraining) return;
   isDraining = true;
   let waves = 0;
-  let firstError          = undefined;
+  let firstError = undefined;
   try {
     while (pendingFlushers.size > 0) {
       if (waves >= MAX_FLUSH_WAVES) {
@@ -264,12 +251,12 @@ export function batch(fn) {
 }
 
 /** Minimal observable value cell. Notifies subscribers on `Object.is` change via guarded drain. */
-export function createSignal   (initial) {
+export function createSignal(initial) {
   let value = initial;
-  const listeners = new Set                ();
+  const listeners = new Set();
   const flushSignal = () => {
     const current = value;
-    let firstError          = undefined;
+    let firstError = undefined;
     for (const listener of [...listeners]) {
       try {
         listener(current);
@@ -282,7 +269,7 @@ export function createSignal   (initial) {
   return {
     get: () => value,
     set(next) {
-      const resolved = typeof next === 'function' ? (next)(value) : next;
+      const resolved = typeof next === 'function' ? next(value) : next;
       if (Object.is(resolved, value)) return;
       value = resolved;
       pendingFlushers.add(flushSignal);
@@ -302,11 +289,11 @@ export function createSignal   (initial) {
  * Every listener registered when `emit` starts is called, even if an earlier one throws; the first
  * error is rethrown afterwards.
  */
-export function createEmitter          () {
-  const listeners = new Set                    ();
+export function createEmitter() {
+  const listeners = new Set();
   return {
     emit(event) {
-      let firstError          = undefined;
+      let firstError = undefined;
       for (const listener of [...listeners]) {
         if (!listeners.has(listener)) continue;
         try {
