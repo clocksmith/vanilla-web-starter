@@ -21,20 +21,21 @@ lifecycle boundaries strict and free of external dependencies, JSX, virtual DOM,
 
 The task example shows the patterns. To start a different app, replace `example/src/features/tasks`
 and `example/src/app`, keep `example/src/main.mjs` mounting one root, and replace
-`example/test/smoke.mjs` with the new app's steps. The session layer (`SessionCoordinator`,
-`SessionGate`) is for apps with accounts; an app without accounts deletes it.
+`example/test/smoke.mjs` with the new app's steps. Keep the production-template auth, persistence, transport and recovery contracts included.
+An app without accounts uses guest mode and still retains the revocable lifetime.
+See [plugin contract](docs/guide.md#production-plugin-contract); demo identities/storage are not production security.
 
 Where code goes:
 
-| What                                                         | Where                                               |
-| ------------------------------------------------------------ | --------------------------------------------------- |
-| A service client or module handed to the app (reserved)     | `example/src/services/`                             |
-| State, rules and stores with no DOM                          | `features/<name>/domain`             |
-| Use cases over domain rules (reserved)                     | `features/<name>/application`, `example/src/application/` |
-| Adapters over services                                       | `features/<name>/infrastructure`                    |
-| A control only this app needs, with its stylesheet           | `example/src/controls/`, `features/<name>/controls` |
-| Screens: read stores, compose controls                       | `features/<name>/presentation`                      |
-| A control any app could use                                  | `packages/ui/src/`                                  |
+| What                                                    | Where                                                     |
+| ------------------------------------------------------- | --------------------------------------------------------- |
+| A service client or module handed to the app (reserved) | `example/src/services/`                                   |
+| State, rules and stores with no DOM                     | `features/<name>/domain`                                  |
+| Use cases over domain rules (reserved)                  | `features/<name>/application`, `example/src/application/` |
+| Adapters over services                                  | `features/<name>/infrastructure`                          |
+| A control only this app needs, with its stylesheet      | `example/src/controls/`, `features/<name>/controls`       |
+| Screens: read stores, compose controls                  | `features/<name>/presentation`                            |
+| A control any app could use                             | `packages/ui/src/`                                        |
 
 The current example has no Services or Application directory. Add these reserved layers only
 when an app needs a supplied service client or a separate use case layer.

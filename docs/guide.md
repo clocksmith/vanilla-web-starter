@@ -11,7 +11,7 @@ bash tool/check.sh           # full gate: syntax, boundaries, declarations, Node
 bash tool/check.sh --quick   # syntax, boundaries, declarations, and Node tests (no browser launch)
 ```
 
-Node 22 runs the verification tools. Browsers load `.mjs` files directly over HTTP, with no
+Node 22 runs the verification tools. The development server includes an optional loopback-only synthetic task API. Browsers load `.mjs` files directly over HTTP, with no
 dependency installation, build step, or TypeScript compiler required. [Optional declarations](../types/README.md)
 are for consumers; the verification gate checks their export names without a TypeScript compiler.
 [Starter CI](https://github.com/clocksmith/vanilla-web-starter/actions/workflows/check.yml) runs
@@ -22,17 +22,75 @@ The earlier strict TypeScript + Vite comparison baseline remains in git history 
 With `node tool/serve.mjs` running in your clone, open `http://127.0.0.1:4173/example/counter/`
 for the counter or `http://127.0.0.1:4173/example/` for the task app. In the counter, clicking the button changes just
 the number. In the task app, switching accounts clears the old account’s drafts and stops its
-updates. Both show the same pattern: decide what changes and when it should stop.
+updates; committed sample data survives a reload by default. Both show the same pattern: decide what changes and when it should stop.
+
+## Production plugin contract
+
+The task app is a full reference journey, not a skeleton that deletes difficult features. Each
+adapter can be selected at one composition point, `createTemplateServices` in
+[`example/src/app/StarterRoot.mjs`](../example/src/app/StarterRoot.mjs). No runtime or build
+dependency is added by these interfaces.
+
+| Concern        | Contract                                                                                                                                                                                                    | Reference implementation                                                                         |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Authentication | `auth(coordinator) -> { choices, activate, signOut?, start? }`; choices contain `{id,label}`. Verify identity with the provider before calling the coordinator; revoke old identity and sessions on switch. | `createDemoAuth` (A/B) or `createGuestAuth` (no sign-in).                                        |
+| Persistence    | `load(identity)` returns an account snapshot or null; `save(identity,snapshot)` commits tasks and idempotency receipts together.                                                                            | `createBrowserPersistence`, `createMemoryPersistence`; no tokens or credentials.                 |
+| Transport      | `forSession(session)` (or local `forAccount(identity)`) supplies async `list()`, `read(id)`, `complete(id,{note,etag,operationId})`.                                                                        | Direct `MemoryTaskServer` and `createHttpTaskTransport`.                                         |
+| Recovery       | `recovery({session,api,newOperationId,diagnostics})` returns a repository implementing the feature's session-scoped commands, snapshots, watch and close.                                                   | `SessionTaskRepository` with optimistic state, stale-response rejection and identical-key retry. |
+
+The default entry in [`example/src/main.mjs`](../example/src/main.mjs) explicitly selects these
+development adapters. With `node tool/serve.mjs`:
+
+- `/example/`: local A/B identities, browser-persisted sample tasks and receipts. Reload preserves committed tasks.
+- `/example/?persistence=memory`: disposable state for repeatable tests or denied browser storage.
+- `/example/?auth=guest`: automatically enters one guest lifetime with no sign-in controls.
+- `/example/?transport=http`: performs real requests against the included loopback API, whose
+  synthetic data persists until that development server stops. Combine query options as needed.
+  Browser persistence does not reach a remote transport; that server owns its database.
+
+The browser storage plugin is deliberately demo-only. Data is scoped by account and tenant key,
+not encrypted or access-controlled; script and developer tools on the same origin can read it.
+It stores **sample task records and idempotency receipts only**. It is not a concurrent-write
+database. Never store passwords, session tokens or sensitive customer data there. Malformed
+records fail rather than being silently overwritten. Clear the named sample storage or use memory
+mode to reset development data.
+
+### Connect a real backend
+
+Replace the auth factory with your provider-specific adapter (server-authorized identity,
+session-cookie revocation and stale-response handling). Replace transport with
+`createHttpTaskTransport({ baseUrl: '/api/tasks' })`. Production transport uses same-origin
+credentials, rejects redirects, validates response shapes and aborts pending fetches when its
+session closes. It sends **no caller-selected identity header**.
+
+| Request                                                                                                        | Response                   |
+| -------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| `GET /api/tasks`                                                                                               | JSON array of task records |
+| `GET /api/tasks/:id`                                                                                           | JSON task record           |
+| `POST /api/tasks/:id/complete` with JSON `{note}`, `If-Match` version token and `Idempotency-Key` operation ID | JSON completed task record |
+
+A task has `id`, `title`, nonnegative integer `revision`, `versionToken`, boolean `completed`
+and string `note`. Status 401/403 means authentication/authorization failure; 409/412 conflict;
+400/404/422 validation; 408/429/5xx unavailable/uncertain. A same-operation retry must not commit
+twice. Server authorization, transactional idempotency, CSRF protection, rate limits, database
+migrations, credential refresh, retention and secure logging are deployment responsibilities.
+Do not deploy the demonstration API as authentication or persistence. It accepts synthetic
+identities only, on loopback, and is a development fixture for the actual wire contract.
+
+Recovery preserves retry state within a live session. A reload reads committed state from the
+selected persistence provider; unsent drafts and unresolved pending operations are not persisted
+by the client. If a product requires durable offline commands or cross-device synchronization,
+implement that in its recovery/persistence adapter and test it explicitly.
 
 ## Repository map
 
-| Location        | Owns                                                                                                            |
-| --------------- | --------------------------------------------------------------------------------------------------------------- |
-| `packages/core` | Framework-free session lifecycle, revocable session handles, typed failures, safe diagnostics                   |
-| `packages/dom`  | Imperative DOM builders (`el`, `svg`, `createSlot`, `fragment`), `setChildren`, `keyedList`, `Scope`, `signals` |
-| `packages/ui`   | Theme tokens, layout, accessible controls, loading/error surfaces, and in-place `.update()` handles             |
-| `example`       | Runnable counter and task app; the task app includes a synthetic backend |
-| `tool`          | Static dev server, syntax checks, zero-dep boundary checks, Node & real-Chrome test suites, CDP browser smoke   |
+| Location        | Owns                                                                                                                                      |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/core` | Framework-free session lifecycle, revocable session handles, typed failures, safe diagnostics                                             |
+| `packages/dom`  | Imperative DOM builders (`el`, `svg`, `createSlot`, `fragment`), `setChildren`, `keyedList`, `Scope`, `signals`                           |
+| `packages/ui`   | Theme tokens, layout, accessible controls, loading/error surfaces, and in-place `.update()` handles                                       |
+| `example`       | Runnable task template, replaceable plugins, and a DOM counter                                                                            |
+| `tool`          | Static dev server, optional loopback task API, syntax checks, zero-dep boundary checks, Node & real-Chrome test suites, CDP browser smoke |
 
 ## How updates work
 

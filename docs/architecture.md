@@ -9,34 +9,43 @@ no JSX, no virtual DOM, and no hooks.
 The current example does not use the reserved Application or Services layers. The boundary
 checker already defines their import rules for apps that add them later.
 
-| Boundary                 | Path                                                              | Allowed responsibility                                                        |
-| ------------------------ | ----------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Core utilities           | `packages/core/src/`                                              | Sessions, failures, diagnostics, stores, history. No DOM or framework APIs    |
-| DOM runtime              | `packages/dom/src/`                                               | Imperative DOM builders, `setChildren`, `keyedList`, `Scope`, `signals`       |
-| Design system            | `packages/ui/`, `example/src/design_system/`                      | Visual tokens, layout, accessible controls with `.update()` handles; branding |
-| Domain                   | `example/src/features/*/domain/`                                  | Pure models and state rules. No DOM, no platform APIs                         |
-| Application (reserved)   | `example/src/features/*/application/`, `example/src/application/` | Business operations over domain rules, never concrete adapters                |
-| Infrastructure           | `example/src/features/*/infrastructure/`                          | API adapters, persistence, repository reconciliation                          |
-| Services (reserved)      | `example/src/services/`                                           | Service clients and modules supplied to the app (`.js`/`.mjs`)                |
-| App controls             | `example/src/controls/`, `example/src/features/*/controls/`       | Controls only this app needs, built with `el`, with their own stylesheets     |
-| Presentation             | `example/src/features/*/presentation/`                            | Scoped screens composing `ui` controls and updating existing nodes   |
-| Composition              | `example/src/app/`, `example/src/main.mjs`                        | Service creation, repository scoping, `SessionGate`, routing, root `mount()`  |
-| Localization             | `example/src/l10n/`                                               | Labels and safe failure-to-text mapping                                       |
+| Boundary               | Path                                                              | Allowed responsibility                                                        |
+| ---------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Core utilities         | `packages/core/src/`                                              | Sessions, failures, diagnostics, stores, history. No DOM or framework APIs    |
+| DOM runtime            | `packages/dom/src/`                                               | Imperative DOM builders, `setChildren`, `keyedList`, `Scope`, `signals`       |
+| Design system          | `packages/ui/`, `example/src/design_system/`                      | Visual tokens, layout, accessible controls with `.update()` handles; branding |
+| Domain                 | `example/src/features/*/domain/`                                  | Pure models and state rules. No DOM, no platform APIs                         |
+| Application (reserved) | `example/src/features/*/application/`, `example/src/application/` | Business operations over domain rules, never concrete adapters                |
+| Infrastructure         | `example/src/features/*/infrastructure/`                          | API adapters, persistence, repository reconciliation                          |
+| Services (reserved)    | `example/src/services/`                                           | Service clients and modules supplied to the app (`.js`/`.mjs`)                |
+| App controls           | `example/src/controls/`, `example/src/features/*/controls/`       | Controls only this app needs, built with `el`, with their own stylesheets     |
+| Presentation           | `example/src/features/*/presentation/`                            | Scoped screens composing `ui` controls and updating existing nodes            |
+| Composition            | `example/src/app/`, `example/src/main.mjs`                        | Service creation, repository scoping, `SessionGate`, routing, root `mount()`  |
+| Localization           | `example/src/l10n/`                                               | Labels and safe failure-to-text mapping                                       |
 
-| Layer          | May import                                                                 | Checked `dom` symbols / External packages                                             |
-| -------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| core           | core                                                                       | none                                                                                  |
-| dom            | dom                                                                        | none                                                                                  |
-| ui             | dom, ui                                                                    | any `dom` symbol; no external packages                                                |
-| domain         | core, domain                                                               | none                                                                                  |
-| application    | core, domain, application                                                  | none                                                                                  |
-| infrastructure | core, domain, infrastructure, services                                     | none                                                                                  |
-| presentation   | core, dom, ui, domain, application, presentation, controls, services, l10n | `createEmitter`, `createSignal`, `keyedList`, `setChildren`, `shallowEqual`           |
+| Layer          | May import                                                                 | Checked `dom` symbols / External packages                                                            |
+| -------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| core           | core                                                                       | none                                                                                                 |
+| dom            | dom                                                                        | none                                                                                                 |
+| ui             | dom, ui                                                                    | any `dom` symbol; no external packages                                                               |
+| domain         | core, domain                                                               | none                                                                                                 |
+| application    | core, domain, application                                                  | none                                                                                                 |
+| infrastructure | core, domain, infrastructure, services                                     | none                                                                                                 |
+| presentation   | core, dom, ui, domain, application, presentation, controls, services, l10n | `createEmitter`, `createSignal`, `keyedList`, `setChildren`, `shallowEqual`                          |
 | composition    | everything                                                                 | `createEmitter`, `createScope`, `createSignal`, `createSlot`, `mount`, `setChildren`, `shallowEqual` |
-| controls       | dom, ui, controls                                                          | any `dom` symbol; markup allowed                                                      |
-| services       | core, services                                                             | none; platform globals allowed                                                        |
-| design         | ui, design                                                                 | none                                                                                  |
-| l10n           | core, l10n                                                                 | none                                                                                  |
+| controls       | dom, ui, controls                                                          | any `dom` symbol; markup allowed                                                                     |
+| services       | core, services                                                             | none; platform globals allowed                                                                       |
+| design         | ui, design                                                                 | none                                                                                                 |
+| l10n           | core, l10n                                                                 | none                                                                                                 |
+
+## Composition plugins
+
+The [production plugin contract](guide.md#production-plugin-contract) owns the auth, persistence,
+transport and recovery adapters. `example/src/app/StarterRoot.mjs` selects their implementations
+once. Core and UI do not import service adapters. Feature infrastructure owns payload validation and
+reconciliation; a production backend owns authorization and its durable database. Guest mode keeps
+the same lifetime boundary; memory mode keeps the same persistence contract; HTTP mode keeps the
+same repository contract. The local sample app cannot prove production authentication.
 
 ## Lifecycle and session rules
 
@@ -60,9 +69,13 @@ The [counter](../example/src/controls/Counter.mjs) builds its button and output 
 changes the count; only the output’s text is updated. Here is the binding from that example:
 
 ```js
-scope.bind(count, (n) => n, (n) => {
-  value.textContent = String(n);
-});
+scope.bind(
+  count,
+  (n) => n,
+  (n) => {
+    value.textContent = String(n);
+  },
+);
 ```
 
 The second argument selects what the output needs. The last argument applies it now and again

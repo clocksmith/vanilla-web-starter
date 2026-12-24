@@ -1,20 +1,19 @@
 import { AppFailure } from '../../../../../packages/core/src/index.mjs';
 import { completeTask } from '../domain/task.mjs';
+import { accountKey, createMemoryPersistence } from './taskPersistence.mjs';
 
-const accountKey = (identity) =>
-  JSON.stringify([identity.accountId, identity.tenantId ?? null]);
-const delay = (ms) => new Promise      ((resolve) => setTimeout(resolve, ms));
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Synthetic server state survives account replacement, like a remote service. */
+/** A synthetic server with an explicit account-scoped persistence plugin. */
 export class MemoryTaskServer {
-           latencyMs;
+  latencyMs;
   completionRequests = 0;
-           #accounts = new Map                           ();
-           #results = new Map                      ();
-           #nextCompletion = new Map                            ();
+  #persistence;
+  #nextCompletion = new Map();
 
-  constructor(options                         = {}) {
-    this.latencyMs = options.latencyMs ?? 300;
+  constructor({ latencyMs = 300, persistence = createMemoryPersistence() } = {}) {
+    this.latencyMs = latencyMs;
+    this.#persistence = persistence;
   }
 
   /** Arms one failure for the next completion by this account only. */
@@ -22,38 +21,45 @@ export class MemoryTaskServer {
     this.#nextCompletion.set(accountKey(identity), behavior);
   }
 
-  /** Arrow property so it can be passed around as a factory. */
-           forAccount = (identity) => {
+  forAccount = (identity) => {
     const account = accountKey(identity);
-    const tasks = () => this.#tasks(identity);
     return {
       list: async () => {
-        const snapshot = [...tasks().values()];
+        const snapshot = this.#state(identity).tasks;
         await delay(this.latencyMs);
         return snapshot;
       },
       read: async (id) => {
-        const task = tasks().get(id);
+        const task = this.#state(identity).tasks.find((task) => task.id === id);
         await delay(this.latencyMs);
         if (!task) throw new AppFailure('validation');
         return task;
       },
       complete: async (id, { note, etag, operationId }) => {
         this.completionRequests++;
-        const resultKey = JSON.stringify([account, operationId]);
-        const cached = this.#results.get(resultKey);
-        if (cached) {
-          await delay(this.latencyMs);
-          if (cached.id !== id || cached.note !== note || cached.etag !== etag) {
+        const useReceipt = (receipt) => {
+          if (receipt.id !== id || receipt.note !== note || receipt.etag !== etag) {
             throw new AppFailure('validation');
           }
-          return cached.task;
+          return receipt.task;
+        };
+        const previous = this.#state(identity).receipts.find(
+          (receipt) => receipt.operationId === operationId,
+        );
+        if (previous) {
+          await delay(this.latencyMs);
+          return useReceipt(previous);
         }
         const behavior = this.#nextCompletion.get(account) ?? 'succeed';
         this.#nextCompletion.delete(account);
         await delay(this.latencyMs);
+        const state = this.#state(identity);
+        // A concurrent identical operation may have committed during the wait.
+        const cached = state.receipts.find((receipt) => receipt.operationId === operationId);
+        if (cached) return useReceipt(cached);
         if (behavior === 'reject') throw new AppFailure('validation');
-        const task = tasks().get(id);
+        const index = state.tasks.findIndex((task) => task.id === id);
+        const task = state.tasks[index];
         if (!task) throw new AppFailure('validation');
         if (task.versionToken !== etag) throw new AppFailure('conflict');
         if (task.completed || note.trim() === '') throw new AppFailure('validation');
@@ -61,33 +67,31 @@ export class MemoryTaskServer {
           revision: task.revision + 1,
           versionToken: `"task-${id}-${task.revision + 1}"`,
         });
-        tasks().set(id, result);
-        this.#results.set(resultKey, { id, note, etag, task: result });
-        // The write happened; only the reply is lost.
+        state.tasks[index] = result;
+        state.receipts.push({ operationId, id, note, etag, task: result });
+        this.#persistence.save(identity, state);
+        // The write happened; only its reply is lost.
         if (behavior === 'loseResponse') throw new AppFailure('unavailable');
         return result;
       },
     };
   };
 
-  #tasks(identity) {
-    const key = accountKey(identity);
-    let tasks = this.#accounts.get(key);
-    if (!tasks) {
-      const seed = (id, title, revision) => ({
-        id,
-        title: `${identity.accountId}: ${title}`,
-        revision,
-        versionToken: `"task-${id}-${revision}"`,
-        completed: false,
-        note: '',
-      });
-      tasks = new Map([
-        ['1', seed('1', 'Plan the first release', 7)],
-        ['2', seed('2', 'Review the checklist', 1)],
-      ]);
-      this.#accounts.set(key, tasks);
-    }
-    return tasks;
+  #state(identity) {
+    const saved = this.#persistence.load(identity);
+    if (saved) return saved;
+    const seed = (id, title, revision) => ({
+      id,
+      title: `${identity.accountId}: ${title}`,
+      revision,
+      versionToken: `"task-${id}-${revision}"`,
+      completed: false,
+      note: '',
+    });
+    return {
+      version: 1,
+      tasks: [seed('1', 'Plan the first release', 7), seed('2', 'Review the checklist', 1)],
+      receipts: [],
+    };
   }
 }

@@ -4,6 +4,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createDemoTaskApiHandler } from './demo_task_api.mjs';
 
 export const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -22,7 +23,10 @@ export const MIME_TYPES = {
   '.webmanifest': 'application/manifest+json',
 };
 
-export function startStaticServer(rootDir, { host = '127.0.0.1', port = 0, redirectRootTo = null, routes = {} } = {}) {
+export function startStaticServer(
+  rootDir,
+  { host = '127.0.0.1', port = 0, redirectRootTo = null, routes = {}, api = null } = {},
+) {
   const absRoot = resolve(rootDir);
   const rootPrefix = absRoot.endsWith(sep) ? absRoot : absRoot + sep;
   return new Promise((resolvePromise, reject) => {
@@ -33,6 +37,7 @@ export function startStaticServer(rootDir, { host = '127.0.0.1', port = 0, redir
       } catch {
         reqPath = '/';
       }
+      if (api?.(req, res, reqPath)) return;
       if (Object.hasOwn(routes, reqPath)) {
         const { type = 'text/html; charset=utf-8', body = '' } = routes[reqPath];
         res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' });
@@ -69,6 +74,10 @@ const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(imp
 if (isMain) {
   const repoRoot = resolve(fileURLToPath(import.meta.url), '..', '..');
   const port = Number(process.env.PORT ?? 4173);
-  const { url } = await startStaticServer(repoRoot, { port, redirectRootTo: '/example/' });
+  const { url } = await startStaticServer(repoRoot, {
+    port,
+    redirectRootTo: '/example/',
+    api: createDemoTaskApiHandler(),
+  });
   console.log(`Serving ${repoRoot} at ${url}/example/`);
 }

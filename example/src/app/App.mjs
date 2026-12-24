@@ -18,13 +18,10 @@ import {
 } from '../features/tasks/presentation/TaskScreens.mjs';
 import { Strings } from '../l10n/strings.mjs';
 import { createSessionGate } from './SessionGate.mjs';
-import {
-  createSessionCommands,
-  openSessionRepository,
-} from './composition.mjs';
+import { createDemoAuth, openSessionRepository } from './composition.mjs';
 
 export function createStarterApp(scope, services) {
-  const commands = createSessionCommands(services.coordinator);
+  const commands = services.auth ?? createDemoAuth(services.coordinator);
 
   // Create the notice host before SessionGate so an already-ready session never hits TDZ on `notify`.
   const { element: noticeRegion, notify } = createNoticeHost(scope);
@@ -55,25 +52,22 @@ export function createStarterApp(scope, services) {
   });
 }
 
-function createSessionRoutes(
-  scope,
-  {
-    session,
-    services,
-    commands,
-    notify,
-  }
-
-   ,
-) {
+function createSessionRoutes(scope, { session, services, commands, notify }) {
   const repository = openSessionRepository(scope, services, session);
   const slot = createSlot();
-  let routeScope               = null;
+  let routeScope = null;
 
-  const simulate = (behavior) => {
-    if (!services.memoryServer || !session.isActive) return;
-    services.memoryServer.simulateNextCompletion(session.key.identity, behavior);
-    notify(Strings.failureArmed);
+  const simulateCompletion =
+    services.simulateNextCompletion ??
+    services.memoryServer?.simulateNextCompletion?.bind(services.memoryServer);
+  const simulate = async (behavior) => {
+    if (!simulateCompletion || !session.isActive) return;
+    try {
+      await simulateCompletion(session.key.identity, behavior);
+      if (!scope.disposed && session.isActive) notify(Strings.failureArmed);
+    } catch {
+      if (!scope.disposed && session.isActive) notify(Strings.simulationFailed);
+    }
   };
 
   const navigate = (route) => {
@@ -93,7 +87,7 @@ function createSessionRoutes(
               ...createAccountActions(session, commands),
             ],
           }),
-          ...(services.memoryServer
+          ...(simulateCompletion
             ? { rejectNext: () => simulate('reject'), loseNext: () => simulate('loseResponse') }
             : {}),
         }),
@@ -115,17 +109,14 @@ function createSessionRoutes(
   return slot;
 }
 
-function createAccountActions(
-  session,
-  commands,
-) {
-  const other = session.key.identity.accountId === 'A' ? 'B' : 'A';
+function createAccountActions(session, commands) {
   return [
-    SecondaryAction({
-      label: other === 'A' ? Strings.accountA : Strings.accountB,
-      onPress: () => commands.activate(other),
-    }),
-    SecondaryAction({ label: Strings.signOut, onPress: commands.signOut }),
+    ...commands.choices
+      .filter(({ id }) => id !== session.key.identity.accountId)
+      .map(({ id, label }) => SecondaryAction({ label, onPress: () => commands.activate(id) })),
+    ...(commands.signOut
+      ? [SecondaryAction({ label: Strings.signOut, onPress: commands.signOut })]
+      : []),
   ];
 }
 
@@ -139,18 +130,13 @@ function createSignIn(commands, failed) {
           SectionHeading({ title: Strings.chooseAccount }),
           failed ? BodyCopy({ children: Strings.sessionFailure, tone: 'error', live: true }) : null,
           ActionGroup({
-            children: [
+            children: commands.choices.map(({ id, label }) =>
               ActionButton({
-                label: Strings.accountA,
+                label,
                 pendingLabel: Strings.switching,
-                onPress: () => commands.activate('A'),
+                onPress: () => commands.activate(id),
               }),
-              ActionButton({
-                label: Strings.accountB,
-                pendingLabel: Strings.switching,
-                onPress: () => commands.activate('B'),
-              }),
-            ],
+            ),
           }),
         ],
       }),
