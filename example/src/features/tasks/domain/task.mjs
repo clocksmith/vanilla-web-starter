@@ -7,8 +7,25 @@ export function isTask(task) {
     Number.isSafeInteger(task.revision) &&
     task.revision >= 0 &&
     typeof task.versionToken === 'string' &&
+    task.versionToken.length > 0 &&
     typeof task.completed === 'boolean' &&
     typeof task.note === 'string',
+  );
+}
+
+/**
+ * A 2xx completion is not an authoritative acknowledgement unless it confirms this exact
+ * operation's postcondition. Compare with the original revision, not a newer cached read,
+ * so replaying a genuine committed response is still valid.
+ */
+export function isCompletion(task, id, { note, etag, originalRevision }) {
+  return (
+    isTask(task) &&
+    task.id === id &&
+    task.completed &&
+    task.note === note &&
+    task.versionToken !== etag &&
+    (originalRevision === undefined || task.revision > originalRevision)
   );
 }
 

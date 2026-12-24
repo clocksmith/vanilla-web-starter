@@ -1,5 +1,5 @@
 import { AppFailure } from '../../../../../packages/core/src/index.mjs';
-import { isTask } from '../domain/task.mjs';
+import { isCompletion, isTask } from '../domain/task.mjs';
 
 function failureForStatus(status) {
   if (status === 401) return 'unauthenticated';
@@ -19,32 +19,60 @@ export function createHttpTaskTransport({
   baseUrl = '/api/tasks',
   request = fetch,
   demo = false,
+  timeoutMs = 15_000,
 } = {}) {
   if (!baseUrl.startsWith('/') || baseUrl.startsWith('//') || /[?#\\\x00-\x20\x7f]/.test(baseUrl)) {
     throw new TypeError('Task API must use a same-origin absolute path');
+  }
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2_147_483_647) {
+    throw new TypeError('Task request timeout must be a positive integer in milliseconds');
   }
   const base = baseUrl.replace(/\/$/, '');
   const send = async (identity, signal, path, options = {}) => {
     const headers = { Accept: 'application/json', ...options.headers };
     if (demo) headers['X-Demo-Account'] = identity.accountId;
-    let response;
+    if (signal?.aborted) throw new AppFailure('sessionExpired');
+    const controller = new AbortController();
+    let timer;
+    let cancel;
+    // Race the entire request, including response decoding, because an injected transport
+    // may ignore abort. The controller still cancels native fetch and body consumption.
+    const interruption = new Promise((_, reject) => {
+      const interrupt = (kind) => {
+        reject(new AppFailure(kind));
+        controller.abort();
+      };
+      cancel = () => interrupt('sessionExpired');
+      signal?.addEventListener('abort', cancel, { once: true });
+      timer = setTimeout(() => interrupt('unavailable'), timeoutMs);
+    });
+    const perform = async () => {
+      let response;
+      try {
+        response = await request(base + path, {
+          ...options,
+          headers,
+          signal: controller.signal,
+          credentials: 'same-origin',
+          redirect: 'error',
+          cache: 'no-store',
+        });
+      } catch (cause) {
+        throw new AppFailure('unavailable', { cause });
+      }
+      if (controller.signal.aborted) throw new AppFailure('unavailable');
+      if (!response.ok) throw new AppFailure(failureForStatus(response.status));
+      try {
+        return await response.json();
+      } catch (cause) {
+        throw new AppFailure('unexpected', { cause });
+      }
+    };
     try {
-      response = await request(base + path, {
-        ...options,
-        headers,
-        signal,
-        credentials: 'same-origin',
-        redirect: 'error',
-        cache: 'no-store',
-      });
-    } catch (cause) {
-      throw new AppFailure('unavailable', { cause });
-    }
-    if (!response.ok) throw new AppFailure(failureForStatus(response.status));
-    try {
-      return await response.json();
-    } catch (cause) {
-      throw new AppFailure('unexpected', { cause });
+      return await Promise.race([interruption, perform()]);
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', cancel);
     }
   };
   const result = {
@@ -73,7 +101,7 @@ export function createHttpTaskTransport({
           return tasks;
         },
         read: async (id) => checked(await call('/' + encodeURIComponent(id)), id),
-        complete: async (id, { note, etag, operationId }) => {
+        complete: async (id, { note, etag, operationId, originalRevision }) => {
           const task = checked(
             await call('/' + encodeURIComponent(id) + '/complete', {
               method: 'POST',
@@ -86,7 +114,9 @@ export function createHttpTaskTransport({
             }),
             id,
           );
-          if (!task.completed || task.note !== note) throw new AppFailure('unexpected');
+          if (!isCompletion(task, id, { note, etag, originalRevision })) {
+            throw new AppFailure('unexpected');
+          }
           return task;
         },
       };

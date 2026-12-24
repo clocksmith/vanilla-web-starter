@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { SessionCoordinator } from '../../packages/core/src/index.mjs';
+import { SessionTaskRepository } from '../src/features/tasks/infrastructure/sessionTaskRepository.mjs';
 import { createGuestAuth } from '../src/app/composition.mjs';
 import { createTemplateServices } from '../src/app/StarterRoot.mjs';
 import { MemoryTaskServer } from '../src/features/tasks/infrastructure/memoryTaskServer.mjs';
@@ -83,6 +84,7 @@ describe('template plugins', () => {
     await coordinator.activate(identity);
     const old = coordinator.state.session;
     let requestSignal;
+    let requests = 0;
     const transport = createHttpTaskTransport({
       request: async (path, options) => {
         assert.equal(path, '/api/tasks');
@@ -90,17 +92,137 @@ describe('template plugins', () => {
         assert.equal(options.redirect, 'error');
         assert.equal(options.headers['X-Demo-Account'], undefined);
         requestSignal = options.signal;
-        return new Response('[]', { status: 200 });
+        requests++;
+        return requests === 1 ? new Response('[]', { status: 200 }) : new Promise(() => {});
       },
     });
     const api = transport.forSession(old);
     assert.deepEqual(await api.list(), []);
+    const finishedSignal = requestSignal;
+    const pending = api.list();
+    const rejected = assert.rejects(pending, { kind: 'sessionExpired' });
     await coordinator.activate({ accountId: 'B' });
+    await rejected;
     assert.equal(requestSignal.aborted, true);
+    assert.equal(finishedSignal.aborted, false);
     await assert.rejects(api.list(), { kind: 'sessionExpired' });
     await coordinator.dispose();
     assert.throws(() => createHttpTaskTransport({ baseUrl: '//example.com/api' }), TypeError);
     assert.throws(() => createHttpTaskTransport({ baseUrl: '/\t/example.com/api' }), TypeError);
+    for (const timeoutMs of [0, -1, Infinity, NaN, 1.5, 2_147_483_648]) {
+      assert.throws(() => createHttpTaskTransport({ timeoutMs }), TypeError);
+    }
+  });
+
+  it('bounds a hanging fetch or JSON body even if the injected transport ignores abort', async (t) => {
+    const coordinator = new SessionCoordinator();
+    await coordinator.activate(identity);
+    const session = coordinator.state.session;
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      for (const phase of ['headers', 'body']) {
+        let signal;
+        let bodyStarted = false;
+        const api = createHttpTaskTransport({
+          timeoutMs: 30,
+          request: async (_path, options) => {
+            signal = options.signal;
+            if (phase === 'headers') return new Promise(() => {});
+            return {
+              ok: true,
+              json: () => {
+                bodyStarted = true;
+                return new Promise(() => {});
+              },
+            };
+          },
+        }).forSession(session);
+        const pending = api.list();
+        const rejection = assert.rejects(pending, { kind: 'unavailable' });
+        // Allow successful headers to reach the JSON reader before advancing the clock.
+        await Promise.resolve();
+        assert.equal(bodyStarted, phase === 'body');
+        t.mock.timers.tick(30);
+        await rejection;
+        assert.equal(signal.aborted, true);
+      }
+    } finally {
+      t.mock.timers.reset();
+      await coordinator.dispose();
+    }
+  });
+
+  it('retains exactly the original completion operation and note after an ambiguous timeout', async (t) => {
+    const coordinator = new SessionCoordinator();
+    await coordinator.activate(identity);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const original = {
+      id: '1',
+      title: 'Task',
+      revision: 7,
+      versionToken: 'v7',
+      completed: false,
+      note: '',
+    };
+    const requests = [];
+    let finishLate;
+    const transport = createHttpTaskTransport({
+      timeoutMs: 30,
+      request: async (_path, options) => {
+        if (options.method !== 'POST')
+          return new Response(JSON.stringify(original), { status: 200 });
+        requests.push({
+          key: options.headers['Idempotency-Key'],
+          etag: options.headers['If-Match'],
+          body: options.body,
+        });
+        if (requests.length === 1)
+          return new Promise((resolve) => {
+            finishLate = resolve;
+          });
+        return new Response(
+          JSON.stringify({
+            ...original,
+            revision: 8,
+            versionToken: 'v8',
+            completed: true,
+            note: 'Preserved note',
+          }),
+          { status: 200 },
+        );
+      },
+    });
+    const session = coordinator.state.session;
+    const repository = new SessionTaskRepository({
+      session,
+      api: transport.forSession(session),
+      newOperationId: () => 'stable-key',
+    });
+    try {
+      await repository.refresh('1');
+      const pending = repository.complete('1', 'Preserved note');
+      const rejection = assert.rejects(pending, { kind: 'unavailable' });
+      t.mock.timers.tick(30);
+      await rejection;
+      const failed = repository.snapshot('1');
+      assert.equal(failed.pending, false);
+      assert.equal(failed.needsRetry, true);
+      assert.equal(failed.pendingNote, 'Preserved note');
+      await assert.rejects(repository.complete('1', 'changed'), { kind: 'conflict' });
+      await repository.retryCompletion('1');
+      assert.deepEqual(requests, [
+        { key: 'stable-key', etag: 'v7', body: JSON.stringify({ note: 'Preserved note' }) },
+        { key: 'stable-key', etag: 'v7', body: JSON.stringify({ note: 'Preserved note' }) },
+      ]);
+      // A late response from the timed-out request cannot change the settled outcome.
+      finishLate(new Response(JSON.stringify(original), { status: 200 }));
+      await Promise.resolve();
+      assert.equal(repository.snapshot('1').task.note, 'Preserved note');
+      assert.equal(repository.snapshot('1').needsRetry, false);
+    } finally {
+      t.mock.timers.reset();
+      await coordinator.dispose();
+    }
   });
 
   it('maps HTTP errors safely and validates successful payloads', async () => {
@@ -131,6 +253,80 @@ describe('template plugins', () => {
       { kind: 'unexpected' },
     );
     await coordinator.dispose();
+  });
+
+  it('does not clear recovery on a 2xx acknowledgement without new revision and token', async () => {
+    const coordinator = new SessionCoordinator();
+    await coordinator.activate(identity);
+    const session = coordinator.state.session;
+    const original = {
+      id: '1',
+      title: 'Task',
+      revision: 7,
+      versionToken: 'v7',
+      completed: false,
+      note: '',
+    };
+    for (const invalid of [
+      { ...original, revision: 8, completed: true, note: 'Draft' }, // unchanged token
+      { ...original, versionToken: 'v8', completed: true, note: 'Draft' }, // unchanged revision
+      { ...original, revision: 8, versionToken: 'v8', completed: true, note: 'Other' },
+    ]) {
+      let attempts = 0;
+      const requests = [];
+      const repository = new SessionTaskRepository({
+        session,
+        api: {
+          list: async () => [original],
+          read: async () => original,
+          complete: async (_id, operation) => {
+            requests.push(operation);
+            return ++attempts === 1
+              ? invalid
+              : {
+                  ...original,
+                  revision: 8,
+                  versionToken: 'v8',
+                  completed: true,
+                  note: 'Draft',
+                };
+          },
+        },
+        newOperationId: () => 'stable',
+      });
+      await repository.refresh('1');
+      await assert.rejects(repository.complete('1', 'Draft'), { kind: 'unexpected' });
+      assert.equal(repository.snapshot('1').pendingNote, 'Draft');
+      assert.equal(repository.snapshot('1').needsRetry, true);
+      await repository.retryCompletion('1');
+      assert.deepEqual(requests[0], requests[1]);
+      assert.equal(repository.snapshot('1').task.revision, 8);
+      assert.equal(repository.snapshot('1').needsRetry, false);
+      repository.close();
+    }
+    await coordinator.dispose();
+  });
+
+  it('cleans completed request deadlines rather than aborting later', async (t) => {
+    const coordinator = new SessionCoordinator();
+    await coordinator.activate(identity);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let signal;
+    try {
+      const api = createHttpTaskTransport({
+        timeoutMs: 30,
+        request: async (_path, options) => {
+          signal = options.signal;
+          return new Response('[]', { status: 200 });
+        },
+      }).forSession(coordinator.state.session);
+      await api.list();
+      t.mock.timers.tick(60);
+      assert.equal(signal.aborted, false);
+    } finally {
+      t.mock.timers.reset();
+      await coordinator.dispose();
+    }
   });
 
   it('runs the same idempotent task protocol over the included loopback HTTP API', async () => {

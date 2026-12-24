@@ -1,5 +1,5 @@
 import { AppFailure, Diagnostics, failureKindOf } from '../../../../../packages/core/src/index.mjs';
-import { completeTask } from '../domain/task.mjs';
+import { completeTask, isCompletion } from '../domain/task.mjs';
 
 /**
  * The example's feature policy for one session: caching, optimistic completion, idempotent retry
@@ -241,6 +241,7 @@ export class SessionTaskRepository {
       operationId: this.#newOperationId(),
       note,
       etag: task.versionToken,
+      originalRevision: task.revision,
     });
     return this.#send(id);
   };
@@ -283,8 +284,10 @@ export class SessionTaskRepository {
         note: operation.note,
         etag: operation.etag,
         operationId: operation.operationId,
+        originalRevision: operation.originalRevision,
       });
       this.#requireActive();
+      if (!isCompletion(task, id, operation)) throw new AppFailure('unexpected');
       this.#merge(task);
       this.#operations.delete(id);
       this.#readFailures.delete(id);

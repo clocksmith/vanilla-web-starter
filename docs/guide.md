@@ -61,13 +61,16 @@ Replace the auth factory with your provider-specific adapter (server-authorized 
 session-cookie revocation and stale-response handling). Replace transport with
 `createHttpTaskTransport({ baseUrl: '/api/tasks' })`. Production transport uses same-origin
 credentials, rejects redirects, validates response shapes and aborts pending fetches when its
-session closes. It sends **no caller-selected identity header**.
+session closes. Every request (including the response body) has one 15-second deadline; tune
+`timeoutMs` at composition when needed. A timeout is unavailable/uncertain, not proof the server
+rejected a write. Retry the original idempotency key, version token and note. It sends **no
+caller-selected identity header**.
 
-| Request                                                                                                        | Response                   |
-| -------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| `GET /api/tasks`                                                                                               | JSON array of task records |
-| `GET /api/tasks/:id`                                                                                           | JSON task record           |
-| `POST /api/tasks/:id/complete` with JSON `{note}`, `If-Match` version token and `Idempotency-Key` operation ID | JSON completed task record |
+| Request                                                                                                        | Response                                                                             |
+| -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `GET /api/tasks`                                                                                               | JSON array of task records                                                           |
+| `GET /api/tasks/:id`                                                                                           | JSON task record                                                                     |
+| `POST /api/tasks/:id/complete` with JSON `{note}`, `If-Match` version token and `Idempotency-Key` operation ID | JSON completed task record, with greater revision and changed nonempty version token |
 
 A task has `id`, `title`, nonnegative integer `revision`, `versionToken`, boolean `completed`
 and string `note`. Status 401/403 means authentication/authorization failure; 409/412 conflict;
