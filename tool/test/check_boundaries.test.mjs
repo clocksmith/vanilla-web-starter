@@ -189,6 +189,14 @@ describe('checkArchitecture', () => {
       rulesFor({ [presentation]: `export const later = (scope, fn) => scope.timeout(fn, 10);\n` }, presentation),
     ).toEqual([]);
 
+    // A call right after `{` or `,` is still a call, not an object's method.
+    for (const body of [`(f) => { setTimeout(f, 1); }`, `() => { fetch('/x'); }`, `(f) => f(1, fetch('/x'))`]) {
+      expect(rulesFor({ [presentation]: `export const go = ${body};\n` }, presentation)).toEqual(['platform']);
+    }
+    for (const body of [`{ fetch() { return 1; } }`, `{ a: 1, fetch(x) { return x; } }`, `({ fetch }) => { fetch('/x'); }`]) {
+      expect(rulesFor({ [presentation]: `export const go = ${body};\n` }, presentation)).toEqual([]);
+    }
+
     // globalThis and unbound self must be rejected.
     expect(
       rulesFor({ [presentation]: `export const g = () => globalThis.document;\n` }, presentation),

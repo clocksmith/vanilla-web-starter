@@ -1065,9 +1065,9 @@ function analyzeModule(tokens) {
     if (bindingIndices.has(i)) continue;
     if (punct(prev, '.') || punct(prev, '?.')) continue;
     // Object property key: `{ foo: 1 }` or `{ ..., foo: 1 }` or method `{ foo() {} }`
-    if ((prev?.value === '{' || prev?.value === ',') && (next?.value === ':' || next?.value === '(')) {
-      continue;
-    }
+    // A call after `{` or `,` looks the same up to `)`; only a method goes on with a body.
+    const isMethod = next?.value === '(' && tokens[matchingParen.get(i + 1) + 1]?.value === '{';
+    if ((prev?.value === '{' || prev?.value === ',') && (next?.value === ':' || isMethod)) continue;
     // `import` / `export` specifier identifiers inside `{ ... } from '...'`
     if (prev?.value === 'as') continue;
 
