@@ -18,8 +18,8 @@ reasons below. Each one says how far it is backed.
   component renders again, when an effect runs and what a closure captured follow rules that are
   not in the file being edited. The bet is that an agent makes fewer mistakes when those rules are
   on the page. _Not shown: both starters passed every hidden check in the comparison below._
-- **The whole runtime fits in one read.** `packages/dom` is 863 lines, and the three packages
-  together are about 2,500. An agent can read the implementation in place of recalling an API
+- **The whole runtime fits in one read.** `packages/dom/src` is 814 lines, and the three packages
+  together are about 2,400 lines of source. An agent can read the implementation in place of recalling an API
   from training. _True of this repo._
 - **Nothing to install and nothing to drift.** No dependency can change under the app, and none
   can differ from the version a model learned. _True of this repo._

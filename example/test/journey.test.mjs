@@ -6,6 +6,7 @@ import {
   it,
   screen,
   userEvent,
+  vi,
   waitFor,
   within,
 } from '../../tool/browser_test_lib.mjs';
@@ -92,6 +93,58 @@ describe('task journey against the synthetic backend', () => {
     await press(Strings.signOut);
     expect(await screen.findByRole('heading', { name: Strings.chooseAccount })).toBeTruthy();
     expect(screen.queryByText(/Plan the first release/)).toBeNull();
+  });
+
+  it('keeps list rows, badges, and listeners stable over fifty real repository refreshes', async () => {
+    const services = createDemoServices({ latencyMs: 0 });
+    const createRepository = services.createTaskRepository;
+    let repository;
+    services.createTaskRepository = (session) => (repository = createRepository(session));
+    render((scope) => createStarterRoot(scope, { createServices: () => services }));
+    await press(Strings.accountA);
+    const first = await tile(/A: Plan the first release/);
+    const second = await tile(/A: Review the checklist/);
+    const firstBadge = within(first).getByText(Strings.open);
+    const secondBadge = within(second).getByText(Strings.open);
+    first.focus();
+    const create = vi.spyOn(document, 'createElement');
+    const listen = vi.spyOn(EventTarget.prototype, 'addEventListener');
+    try {
+      for (let i = 0; i < 50; i += 1) {
+        await repository.refreshList();
+        expect(within(first).getByText(Strings.open)).toBe(firstBadge);
+        expect(within(second).getByText(Strings.open)).toBe(secondBadge);
+        expect(document.activeElement).toBe(first);
+      }
+      expect(create).not.toHaveBeenCalled();
+      expect(listen).not.toHaveBeenCalled();
+    } finally {
+      create.mockRestore();
+      listen.mockRestore();
+    }
+  });
+
+  it('cancels demo work when the owning session is replaced', async () => {
+    const services = createDemoServices({ latencyMs: 0 });
+    let signal;
+    let sent = 0;
+    services.simulateNextCompletion = (_identity, _behavior, sessionSignal) => {
+      signal = sessionSignal;
+      sent += 1;
+      return new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('Session ended')), { once: true });
+      });
+    };
+    render((scope) => createStarterRoot(scope, { createServices: () => services }));
+    await press(Strings.accountA);
+    await userEvent.click(await tile(/A: Plan the first release/));
+    await press(Strings.rejectNext);
+    expect(sent).toBe(1);
+    expect(signal.aborted).toBe(false);
+    await press(Strings.accountB);
+    expect(await tile(/B: Plan the first release/)).toBeTruthy();
+    expect(signal.aborted).toBe(true);
+    expect(screen.queryByText(Strings.simulationFailed)).toBeNull();
   });
 
   it('is operable from the keyboard alone', async () => {

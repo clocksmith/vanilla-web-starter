@@ -54,6 +54,65 @@ describe('template plugins', () => {
     assert.equal((await disabled.forAccount(identity).read('1')).completed, false);
   });
 
+  it('does not publish a completion through a shared persistence snapshot when save fails', async () => {
+    const original = {
+      id: '1', title: 'Task', revision: 7, versionToken: 'v7', completed: false, note: '',
+    };
+    const persisted = { version: 1, tasks: [original], receipts: [] };
+    let current = persisted;
+    let fail = true;
+    const server = new MemoryTaskServer({
+      latencyMs: 0,
+      persistence: {
+        load: () => current,
+        save: (_identity, next) => {
+          if (fail) throw new Error('Write failed');
+          current = next;
+        },
+      },
+    });
+    const api = server.forAccount(identity);
+    const operation = { note: 'Not yet saved', etag: 'v7', operationId: 'retry' };
+    await assert.rejects(api.complete('1', operation), /Write failed/);
+    assert.equal(current, persisted);
+    assert.deepEqual(persisted.tasks, [original]);
+    assert.deepEqual(persisted.receipts, []);
+    assert.equal((await api.read('1')).completed, false);
+    fail = false;
+    const completed = await api.complete('1', operation);
+    assert.notEqual(current, persisted);
+    assert.equal(persisted.tasks[0], original);
+    assert.deepEqual(persisted.receipts, []);
+    assert.equal(completed.completed, true);
+    assert.deepEqual(await api.complete('1', operation), completed);
+  });
+
+  it('cancels a pending demo request from its supplied session scope', async () => {
+    const controller = new AbortController();
+    let requestSignal;
+    let calls = 0;
+    const transport = createHttpTaskTransport({
+      demo: true,
+      request: async (path, options) => {
+        assert.equal(path, '/api/tasks/simulate');
+        assert.equal(options.headers['X-Demo-Account'], identity.accountId);
+        requestSignal = options.signal;
+        calls++;
+        return new Promise(() => {});
+      },
+    });
+    const pending = transport.simulateNextCompletion(identity, 'reject', controller.signal);
+    const rejected = assert.rejects(pending, { kind: 'sessionExpired' });
+    controller.abort();
+    await rejected;
+    assert.equal(requestSignal.aborted, true);
+    await assert.rejects(
+      transport.simulateNextCompletion(identity, 'reject', controller.signal),
+      { kind: 'sessionExpired' },
+    );
+    assert.equal(calls, 1);
+  });
+
   it('refuses malformed persistent state instead of silently discarding it', async () => {
     const storage = sampleStorage();
     storage.setItem('vanilla-template:tasks:v1:' + JSON.stringify(['A', null]), '{broken');

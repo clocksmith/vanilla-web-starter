@@ -412,50 +412,68 @@ function readBindingPattern(tokens, idx, stopValues) {
   const names = [];
   const indices = [];
   let i = idx;
-  let depth = 0;
-  let defaultDepth = 0;
+  const syntax = (t) => t?.type === 'punct' || t?.type === 'id' ? t.value : undefined;
+  const value = () => syntax(tokens[i]);
 
-  while (i < tokens.length) {
-    const t = tokens[i];
-    if (depth === 0 && defaultDepth === 0 && stopValues.includes(t.value)) break;
-
-    if (t.type === 'punct') {
-      if (t.value === '=' && defaultDepth === 0) {
-        defaultDepth = 1;
-        i += 1;
-        continue;
+  // Skip an initializer or a computed key without recording its references as bindings.
+  function skipExpression(stops) {
+    const stack = [];
+    while (i < tokens.length) {
+      const t = tokens[i];
+      if (stack.length === 0 && stops.includes(syntax(t))) break;
+      if (t.type === 'tpl_head' || t.type === 'tpl_mid') {
+        if (t.type === 'tpl_head') stack.push('template');
+      } else if (t.type === 'tpl_tail') {
+        if (stack.at(-1) === 'template') stack.pop();
+      } else if (t.type === 'punct' && ['(', '[', '{'].includes(t.value)) {
+        stack.push({ '(': ')', '[': ']', '{': '}' }[t.value]);
+      } else if (t.type === 'punct' && stack.at(-1) === t.value) {
+        stack.pop();
       }
-      if (defaultDepth > 0) {
-        if (t.value === '(' || t.value === '[' || t.value === '{') defaultDepth += 1;
-        else if (t.value === ')' || t.value === ']' || t.value === '}') {
-          defaultDepth -= 1;
-          if (defaultDepth === 0 && depth === 0 && stopValues.includes(t.value)) break;
-        } else if (t.value === ',' && defaultDepth === 1) {
-          defaultDepth = 0;
-          if (depth === 0 && stopValues.includes(',')) break;
-        }
-        i += 1;
-        continue;
-      }
-      if (t.value === '{' || t.value === '[') {
-        depth += 1;
-      } else if (t.value === '}' || t.value === ']') {
-        depth -= 1;
-        if (depth < 0) break;
-      } else if (t.value === ':') {
-        // Property key in `{ prop: localName }`: drop the preceding prop name if it was just added
-        if (names.length > 0 && tokens[i - 1]?.type === 'id') {
-          names.pop();
-          indices.pop();
-        }
-      }
-    } else if (t.type === 'id' && defaultDepth === 0 && t.value !== 'rest') {
-      // Only record identifier if it isn't immediately followed by `:` (renamed key)
-      if (tokens[i + 1]?.value !== ':') {
-        names.push(t.value);
-        indices.push(i);
-      }
+      i += 1;
     }
+  }
+
+  function binding(stops) {
+    if (value() === '...') i += 1;
+    if (value() === '{' || value() === '[') {
+      const object = value() === '{';
+      const close = object ? '}' : ']';
+      i += 1;
+      while (i < tokens.length && value() !== close) {
+        if (value() === ',') {
+          i += 1;
+          continue;
+        }
+        if (object && value() === '[') {
+          i += 1;
+          skipExpression([']']);
+          i += 1; // computed key ends here; only the value is a binding
+          if (value() === ':') i += 1;
+        } else if (object && syntax(tokens[i + 1]) === ':') {
+          i += 2; // literal property key and colon
+        }
+        binding([',', close]);
+        if (value() !== ',' && value() !== close) break;
+      }
+      if (value() === close) i += 1;
+    } else if (tokens[i]?.type === 'id') {
+      names.push(value());
+      indices.push(i);
+      i += 1;
+    } else {
+      // Syntax validation happens before this pass. Keep scanning defensively.
+      i += 1;
+    }
+    if (value() === '=' && !stops.includes('=')) {
+      i += 1;
+      skipExpression(stops);
+    }
+  }
+
+  while (i < tokens.length && !stopValues.includes(value())) {
+    binding([...stopValues, ',']);
+    if (value() !== ',' || stopValues.includes(',')) break;
     i += 1;
   }
   return { names, indices, nextIdx: i };
@@ -657,43 +675,31 @@ function analyzeModule(tokens) {
   }
 
   // Pass 3: Lexical scope construction + unbound identifier check
-  // Pre-collect declarations bound inside each `{ ... }` block (startIdx -> { blockNames, varNames })
-  const blockDecls = new Map(); // token index of `{` (or -1 for top level) -> Set of names
-  const blockStack = [{ openIdx: -1, names: topScope }];
-  blockDecls.set(-1, topScope);
+  const punct = (token, value) => token?.type === 'punct' && token.value === value;
 
   // Pair parentheses cleanly to detect arrow functions `(a, b) =>`
   const matchingParen = new Map();
   const parenStack = [];
   for (let i = 0; i < tokens.length; i += 1) {
-    if (tokens[i].value === '(') parenStack.push(i);
-    else if (tokens[i].value === ')' && parenStack.length > 0) {
+    if (punct(tokens[i], '(')) parenStack.push(i);
+    else if (punct(tokens[i], ')') && parenStack.length > 0) {
       const open = parenStack.pop();
       matchingParen.set(open, i);
       matchingParen.set(i, open);
     }
   }
 
-  function currentBlock() {
-    return blockStack[blockStack.length - 1];
-  }
-
-  function addDeclsToBlock(block, names) {
-    for (const n of names) block.names.add(n);
-  }
-
   // Scan once collecting declarations per block and marking binding tokens
-  const scopeFrames = [{ kind: 'module', openIdx: -1, endTokenIdx: tokens.length, names: topScope }];
   const pushExprScopeIdx = new Map(); // arrow `=>` token index -> scope names for expression arrows
 
   // Pre-scan `{`..`}` matching
   const matchingBrace = new Map();
   const braceArr = [];
   for (let i = 0; i < tokens.length; i += 1) {
-    if (tokens[i].value === '{' || tokens[i].type === 'tpl_head' || tokens[i].type === 'tpl_mid') {
+    if (punct(tokens[i], '{') || tokens[i].type === 'tpl_head' || tokens[i].type === 'tpl_mid') {
       braceArr.push(i);
     } else if (
-      (tokens[i].value === '}' || tokens[i].type === 'tpl_tail') &&
+      (punct(tokens[i], '}') || tokens[i].type === 'tpl_tail') &&
       braceArr.length > 0
     ) {
       const open = braceArr.pop();
@@ -717,19 +723,16 @@ function analyzeModule(tokens) {
   function collectVariableStmt(startIdx, scopeSet) {
     let i = startIdx;
     while (i < tokens.length) {
-      const { names, nextIdx } = readBindingPattern(tokens, i, ['=', ',', ';', 'in', 'of']);
+      const { names, indices, nextIdx } = readBindingPattern(tokens, i, ['=', ',', ';', 'in', 'of']);
       for (const n of names) scopeSet.add(n);
-      // Mark identifiers inside binding pattern
-      for (let k = i; k < nextIdx; k += 1) {
-        if (tokens[k].type === 'id' && tokens[k + 1]?.value !== ':') bindingIndices.add(k);
-      }
+      for (const k of indices) bindingIndices.add(k);
       i = nextIdx;
       if (tokens[i]?.value === '=') {
         // skip initializer expression at depth 0 until `,` or `;`
         let d = 0;
         i += 1;
         while (i < tokens.length) {
-          const v = tokens[i].value;
+          const v = tokens[i].type === 'punct' ? tokens[i].value : undefined;
           if (v === '(' || v === '[' || v === '{' || tokens[i].type === 'tpl_head') d += 1;
           else if (v === ')' || v === ']' || v === '}' || tokens[i].type === 'tpl_tail') {
             if (d === 0) break;
@@ -754,11 +757,11 @@ function analyzeModule(tokens) {
     const t = tokens[i];
     const prev = tokens[i - 1];
 
-    if (t.value === '{' || t.type === 'tpl_head' || t.type === 'tpl_mid') {
+    if (punct(t, '{') || t.type === 'tpl_head' || t.type === 'tpl_mid') {
       scanBraceStack.push(i);
       continue;
     }
-    if (t.value === '}' || t.type === 'tpl_tail') {
+    if (punct(t, '}') || t.type === 'tpl_tail') {
       if (fnBoundaryStack[fnBoundaryStack.length - 1] === matchingBrace.get(i)) {
         fnBoundaryStack.pop();
       }
@@ -806,9 +809,9 @@ function analyzeModule(tokens) {
     }
 
     // Arrow functions: `(params) => ...` or `param => ...`
-    if (t.value === '=>') {
+    if (punct(t, '=>')) {
       let paramNames = [];
-      if (prev?.value === ')') {
+      if (punct(prev, ')')) {
         const openParen = matchingParen.get(i - 1);
         if (openParen !== undefined) {
           const res = readBindingPattern(tokens, openParen + 1, [')']);
@@ -833,7 +836,7 @@ function analyzeModule(tokens) {
 
     // Method shorthand in object/class: `foo(params) { ... }` (excluding control flow like `if (...) {`, `catch (e) {`)
     if (
-      t.value === '(' &&
+      punct(t, '(') &&
       prev?.type === 'id' &&
       !isBlockKeywordId(prev) &&
       tokens[i - 2]?.value !== 'function' &&
@@ -904,8 +907,6 @@ function analyzeModule(tokens) {
 
   // Final pass: walk tokens tracking active scopes and collect unbound identifiers
   const activeScopes = [topScope];
-  const scopePushReason = []; // matches activeScopes entries after index 0
-  let parenExprDepth = 0;
 
   // Walk with simple expression-arrow depth stack
   const exprArrows = []; // { braceDepth, parenDepth, bracketDepth, scopeSet }
@@ -938,7 +939,7 @@ function analyzeModule(tokens) {
         (dBrace === top.braceDepth &&
           dParen === top.parenDepth &&
           dBracket === top.bracketDepth &&
-          (t.value === ';' || t.value === ',' || t.value === ')' || t.value === ']' || t.value === '}'))
+          (punct(t, ';') || punct(t, ',') || punct(t, ')') || punct(t, ']') || punct(t, '}')))
       ) {
         exprArrows.pop();
       } else {
@@ -946,12 +947,12 @@ function analyzeModule(tokens) {
       }
     }
 
-    if (t.value === '(') dParen += 1;
-    else if (t.value === ')') dParen -= 1;
-    else if (t.value === '[') dBracket += 1;
-    else if (t.value === ']') dBracket -= 1;
+    if (punct(t, '(')) dParen += 1;
+    else if (punct(t, ')')) dParen -= 1;
+    else if (punct(t, '[')) dBracket += 1;
+    else if (punct(t, ']')) dBracket -= 1;
 
-    if (t.value === '{' || t.type === 'tpl_head' || t.type === 'tpl_mid') {
+    if (punct(t, '{') || t.type === 'tpl_head' || t.type === 'tpl_mid') {
       dBrace += 1;
       const merged = new Set();
       const fnSet = funcScopeNamesForBrace.get(i);
@@ -959,20 +960,18 @@ function analyzeModule(tokens) {
       if (fnSet) for (const n of fnSet) merged.add(n);
       if (blkSet) for (const n of blkSet) merged.add(n);
       activeScopes.push(merged);
-      scopePushReason.push(i);
       continue;
     }
 
-    if (t.value === '}' || t.type === 'tpl_tail') {
+    if (punct(t, '}') || t.type === 'tpl_tail') {
       dBrace -= 1;
       if (activeScopes.length > 1) {
         activeScopes.pop();
-        scopePushReason.pop();
       }
       continue;
     }
 
-    if (t.value === '=>' && pushExprScopeIdx.has(i)) {
+    if (punct(t, '=>') && pushExprScopeIdx.has(i)) {
       exprArrows.push({
         braceDepth: dBrace,
         parenDepth: dParen,
@@ -984,7 +983,7 @@ function analyzeModule(tokens) {
 
     if (t.type !== 'id') continue;
     if (bindingIndices.has(i)) continue;
-    if (prev?.value === '.' || prev?.value === '?.') continue;
+    if (punct(prev, '.') || punct(prev, '?.')) continue;
     // Object property key: `{ foo: 1 }` or `{ ..., foo: 1 }` or method `{ foo() {} }`
     if ((prev?.value === '{' || prev?.value === ',') && (next?.value === ':' || next?.value === '(')) {
       continue;
@@ -997,7 +996,6 @@ function analyzeModule(tokens) {
     }
   }
 
-  void parenExprDepth;
   return {
     specifiers,
     moduleReferences,

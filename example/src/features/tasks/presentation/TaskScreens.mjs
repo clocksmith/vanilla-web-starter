@@ -7,7 +7,6 @@ import {
   PageSurface,
   Section,
   SectionHeading,
-  StatusBadge,
   createActionButton,
   createActionTile,
   createAsyncContent,
@@ -17,10 +16,6 @@ import {
   createStatusBadge,
 } from '../../../../../packages/ui/src/index.mjs';
 import { failureMessage, Strings } from '../../../l10n/strings.mjs';
-
-function TaskStatus(resource) {
-  return StatusBadge(taskStatusProps(resource));
-}
 
 function taskStatusProps(resource) {
   const completed = resource.task?.completed ?? false;
@@ -37,19 +32,21 @@ export function createTaskListScreen(scope, { session, repository, actions, open
     listSection,
     (resource) => resource.task.id,
     (resource) => {
+      const badge = createStatusBadge(taskStatusProps(resource));
       const tile = createActionTile({
         title: resource.task.title,
         highlighted: resource.task.completed,
-        status: TaskStatus(resource),
+        status: badge.element,
         onPress: () => openTask(resource.task.id),
       });
       return {
         element: tile.element,
         update(next) {
+          badge.update(taskStatusProps(next));
           tile.update({
             title: next.task.title,
             highlighted: next.task.completed,
-            status: TaskStatus(next),
+            status: badge.element,
             onPress: () => openTask(next.task.id),
           });
         },
@@ -239,9 +236,8 @@ export function createTaskDetailScreen(
     onRetry: refresh,
   });
 
-  const renderState = () => {
-    const raw = repository ? repository.snapshot(taskId) : null;
-    currentResource = raw?.sessionKey === session.key ? raw : null;
+  const renderState = (resource) => {
+    currentResource = resource;
     const detailLoading = currentResource
       ? currentResource.loading || (!currentResource.task && !currentResource.readFailure)
       : true;
@@ -266,7 +262,10 @@ export function createTaskDetailScreen(
   // The detail form is one unit whose parts depend on each other and on the local draft, so it
   // binds the whole resource and lays itself out in `renderState`.
   const detail = {
-    get: () => repository?.snapshot(taskId) ?? null,
+    get: () => {
+      const raw = repository?.snapshot(taskId);
+      return raw?.sessionKey === session.key ? raw : null;
+    },
     subscribe: (onChange) => repository?.watch(taskId, onChange) ?? (() => {}),
   };
   scope.bind(detail, (resource) => resource, renderState);

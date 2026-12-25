@@ -12,6 +12,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
+      - name: Select the runner's Chrome
+        run: |
+          test -x /usr/bin/google-chrome
+          /usr/bin/google-chrome --version
+          echo "CHROME_BIN=/usr/bin/google-chrome" >> "$GITHUB_ENV"
       - name: Verify syntax, boundaries, unit, browser, and smoke checks
         env:
           CHROME_REQUIRED: '1'

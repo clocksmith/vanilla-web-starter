@@ -54,6 +54,8 @@ It stores **sample task records and idempotency receipts only**. It is not a con
 database. Never store passwords, session tokens or sensitive customer data there. Malformed
 records fail rather than being silently overwritten. Clear the named sample storage or use memory
 mode to reset development data.
+Persistence plugins own their loaded snapshots. The demonstration server publishes a replacement
+snapshot with tasks and receipts together, and leaves the loaded record unchanged if save fails.
 
 ### Connect a real backend
 

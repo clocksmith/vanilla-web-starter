@@ -63,7 +63,7 @@ function createSessionRoutes(scope, { session, services, commands, notify }) {
   const simulate = async (behavior) => {
     if (!simulateCompletion || !session.isActive) return;
     try {
-      await simulateCompletion(session.key.identity, behavior);
+      await simulateCompletion(session.key.identity, behavior, scope.signal);
       if (!scope.disposed && session.isActive) notify(Strings.failureArmed);
     } catch {
       if (!scope.disposed && session.isActive) notify(Strings.simulationFailed);

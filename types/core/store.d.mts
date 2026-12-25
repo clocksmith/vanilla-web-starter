@@ -1,6 +1,5 @@
 /**
- * A value with listeners. It is the one place a screen's state lives outside React: services
- * write to it, components read slices of it (`useStoreSelector` in the ui package). Replace the
+ * A value with listeners. Services write to it; views bind slices with `scope.bind`. Replace the
  * value, never mutate it, so a listener can tell what changed by comparing references.
  */
 export type Store<T> = {

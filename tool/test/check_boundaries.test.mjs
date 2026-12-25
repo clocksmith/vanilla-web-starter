@@ -297,6 +297,25 @@ describe('services and controls layers', () => {
 });
 
 describe('inspectSource', () => {
+  it('tracks literal rest names and all destructured bindings without masking free platform references', () => {
+    for (const code of [
+      'export const f = (rest, ...args) => [rest, args];',
+      'export function f({ document, key: window }, [location, ...rest]) { return [document, window, location, rest]; }',
+      'export function f(value) { const { document, key: window, nested: { location = 1 } } = value; return [document, window, location]; }',
+      'export const f = ({ "[": document, key: window = ")" }, rest = [1, 2]) => [document, window, rest];',
+    ]) {
+      const { unboundIdentifiers } = inspectSource(code, 'x.mjs');
+      expect(unboundIdentifiers.filter((name) => ['rest', 'args', 'document', 'window', 'location'].includes(name))).toEqual([]);
+    }
+    for (const code of [
+      'export function f(value) { const { [document.title]: local } = value; return local; }',
+      'export function f(value) { const { local = window.location } = value; return local; }',
+      'export const f = ({ local = window.location }) => local;',
+    ]) {
+      expect(rulesFor({ [domain]: code }, domain)).toEqual(['platform']);
+    }
+  });
+
   it('collects static, re-export, dynamic import, and require specifiers cleanly', () => {
     const facts = inspectSource(
       `import a from './a.mjs';\nexport { c } from './c.mjs';\nexport * from './d.mjs';\nconst e = import('./e.mjs');\nconst f = require('./f.mjs');\nexport { a, e, f };\n`,

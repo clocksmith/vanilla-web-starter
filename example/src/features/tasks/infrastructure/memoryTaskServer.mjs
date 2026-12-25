@@ -67,9 +67,14 @@ export class MemoryTaskServer {
           revision: task.revision + 1,
           versionToken: `"task-${id}-${task.revision + 1}"`,
         });
-        state.tasks[index] = result;
-        state.receipts.push({ operationId, id, note, etag, task: result });
-        this.#persistence.save(identity, state);
+        // The persistence plugin owns the loaded snapshot. Publish a replacement only on save.
+        const tasks = state.tasks.slice();
+        tasks[index] = result;
+        this.#persistence.save(identity, {
+          ...state,
+          tasks,
+          receipts: [...state.receipts, { operationId, id, note, etag, task: result }],
+        });
         // The write happened; only its reply is lost.
         if (behavior === 'loseResponse') throw new AppFailure('unavailable');
         return result;

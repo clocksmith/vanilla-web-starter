@@ -1,6 +1,6 @@
 // Proves that tool/smoke_browser.mjs fails when it should. Each case is a tiny built "site" with
 // one fault (or none), checked with the same code path the real smoke check uses. It needs a
-// browser, so it runs in the full gate (tool/check.sh) and not under vitest.
+// browser, so it runs in the full gate (tool/check.sh) rather than the Node unit suite.
 //
 //   node tool/test/smoke_selftest.mjs
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

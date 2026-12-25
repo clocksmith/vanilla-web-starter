@@ -123,8 +123,8 @@ export function createHttpTaskTransport({
     },
   };
   if (demo) {
-    result.simulateNextCompletion = (identity, behavior) =>
-      send(identity, undefined, '/simulate', {
+    result.simulateNextCompletion = (identity, behavior, signal) =>
+      send(identity, signal, '/simulate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ behavior }),
