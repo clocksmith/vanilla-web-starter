@@ -193,7 +193,13 @@ describe('checkArchitecture', () => {
     for (const body of [`(f) => { setTimeout(f, 1); }`, `() => { fetch('/x'); }`, `(f) => f(1, fetch('/x'))`]) {
       expect(rulesFor({ [presentation]: `export const go = ${body};\n` }, presentation)).toEqual(['platform']);
     }
-    for (const body of [`{ fetch() { return 1; } }`, `{ a: 1, fetch(x) { return x; } }`, `({ fetch }) => { fetch('/x'); }`]) {
+    for (const body of [
+      `{ fetch() { return 1; } }`,
+      `{ a: 1, fetch(x) { return x; } }`,
+      `{ async fetch() { return 1; } }`,
+      `class { a() {} fetch() {} }`,
+      `({ fetch }) => { fetch('/x'); }`,
+    ]) {
       expect(rulesFor({ [presentation]: `export const go = ${body};\n` }, presentation)).toEqual([]);
     }
 
