@@ -181,6 +181,14 @@ describe('checkArchitecture', () => {
     const shadowed = `export const safe = (document) => document;\nexport const leak = () => document.title;\n`;
     expect(rulesFor({ [presentation]: shadowed }, presentation)).toEqual(['platform']);
 
+    // A view's timers belong to its Scope.
+    expect(
+      rulesFor({ [presentation]: `export const later = (fn) => setTimeout(fn, 10);\n` }, presentation),
+    ).toEqual(['platform']);
+    expect(
+      rulesFor({ [presentation]: `export const later = (scope, fn) => scope.timeout(fn, 10);\n` }, presentation),
+    ).toEqual([]);
+
     // globalThis and unbound self must be rejected.
     expect(
       rulesFor({ [presentation]: `export const g = () => globalThis.document;\n` }, presentation),

@@ -1130,6 +1130,8 @@ function describeLayers(file, policy) {
 }
 
 function platformHint(name, layer) {
+  if (['setTimeout', 'setInterval', 'requestAnimationFrame'].includes(name))
+    return ' Timers belong to a Scope: `scope.timeout`, `scope.interval` or `scope.raf`.';
   if (!layer.markup) return '';
   if (name === 'document')
     return ' Reach the document through an element you already hold: `element.ownerDocument`, or `element.getRootNode()` when shadow roots matter.';

@@ -145,7 +145,10 @@
     "crypto",
     "globalThis",
     "self",
-    "process"
+    "process",
+    "setTimeout",
+    "setInterval",
+    "requestAnimationFrame"
   ],
   "htmlEntry": "example/index.html",
   "styleRoots": ["packages/ui", "example/src/controls", "example/src/features/*/controls"]
