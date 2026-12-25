@@ -14,8 +14,8 @@ function collectScripts(dir, out = []) {
     const full = join(dir, entry.name);
     if (entry.isDirectory()) collectScripts(full, out);
     else if (entry.name.endsWith('.mjs') || entry.name.endsWith('.js')) out.push(full);
-    else if (entry.name.endsWith('.ts')) {
-      throw new Error(`TypeScript source is not permitted in zero-dep JS starter: ${relative(ROOT, full)}`);
+    else if (/\.(?:[cm]?ts|tsx|jsx)$/.test(entry.name)) {
+      throw new Error(`TypeScript and JSX source is not permitted in zero-dep JS starter: ${relative(ROOT, full)}`);
     }
   }
   return out;
