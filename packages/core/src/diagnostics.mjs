@@ -4,11 +4,9 @@ export const diagnosticOperations = ['sessionTransition', 'read', 'refresh', 'su
 
 export const diagnosticOutcomes = ['succeeded', 'failed', 'cancelled'];
 
-/** Intentionally accepts no free text, identifiers, URLs or payloads. */
-
 /**
- * Copies only the allowed fields, and only when they hold an allowed value. A caller that
- * smuggles extra properties or free text past the type system still cannot get them out.
+ * Copies only the allowed fields, and only when they hold an allowed value. It accepts no free
+ * text, identifiers, URLs or payloads, so a caller that passes them cannot get them out.
  */
 export function serializeDiagnostic(event) {
   const record = {

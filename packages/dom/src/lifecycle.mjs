@@ -5,8 +5,6 @@
  * disposing a child detaches it from its parent immediately so dynamic UI never leaks dead closures.
  */
 
-/** Anything with a current value and change notifications: a `Signal`, or an app's own store. */
-
 /** True when two arrays, or two plain objects, hold the same entries (`Object.is` per entry). */
 export function shallowEqual(a, b) {
   if (Object.is(a, b)) return true;
@@ -319,6 +317,7 @@ export function createSignal(initial) {
     const current = value;
     let firstError = undefined;
     for (const listener of [...listeners]) {
+      if (!listeners.has(listener)) continue;
       try {
         listener(current);
       } catch (error) {

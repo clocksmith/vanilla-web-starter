@@ -25,6 +25,22 @@ const task = (overrides = {}) => ({
   ...overrides,
 });
 
+/** Runs `body` with unhandled rejections collected here instead of failing the test runner. */
+async function collectUnhandled(body) {
+  const runner = process.listeners('unhandledRejection');
+  const messages = [];
+  process.removeAllListeners('unhandledRejection');
+  process.on('unhandledRejection', (error) => messages.push(error.message));
+  try {
+    await body();
+    await tick();
+    return messages;
+  } finally {
+    process.removeAllListeners('unhandledRejection');
+    for (const listener of runner) process.on('unhandledRejection', listener);
+  }
+}
+
 /** An API whose list and write responses the test releases by hand. */
 class ControlledApi {
   listResponse = deferred();
@@ -234,6 +250,60 @@ describe('SessionTaskRepository', () => {
     await expect(repo.complete('1', '   ')).rejects.toMatchObject({ kind: 'validation' });
     await expect(repo.retryCompletion('1')).rejects.toMatchObject({ kind: 'validation' });
     expect(server.completionRequests).toBe(0);
+  });
+
+  it('does not tell a watcher that an earlier one removed in the same change', async () => {
+    const repo = repository(new ControlledApi());
+    await repo.refresh('1');
+    let calls = 0;
+    let stop = () => {};
+    repo.watch('1', () => stop());
+    stop = repo.watch('1', () => {
+      calls += 1;
+    });
+    calls = 0;
+    await repo.refresh('1');
+    expect(calls).toBe(0);
+  });
+
+  it('sends the completion and tells every watcher when one watcher throws', async () => {
+    const api = new ControlledApi();
+    const repo = repository(api);
+    await repo.refresh('1');
+    const reported = await collectUnhandled(async () => {
+      let failing = true;
+      const seen = [];
+      repo.watch('1', () => {
+        if (failing) throw new Error('view failed');
+      });
+      repo.watch('1', () => seen.push(repo.snapshot('1').pending));
+      const completion = repo.complete('1', 'Note');
+      failing = false;
+      expect(api.writes).toBe(1);
+      expect(seen).toEqual([true]);
+      api.writeResponse.resolve(
+        task({ revision: 8, versionToken: 'new-token', completed: true, note: 'Note' }),
+      );
+      await completion;
+      await tick();
+      expect(repo.snapshot('1').pending).toBe(false);
+      expect(repo.snapshot('1').task.completed).toBe(true);
+    });
+    expect(reported).toEqual(['view failed']);
+  });
+
+  it('does not record a read failure when only a watcher throws', async () => {
+    const repo = repository(new ControlledApi());
+    const reported = await collectUnhandled(async () => {
+      repo.watch('1', () => {
+        throw new Error('view failed');
+      });
+      await tick();
+      expect(repo.snapshot('1').readFailure).toBe(undefined);
+      expect(repo.snapshot('1').loading).toBe(false);
+      expect(repo.snapshot('1').task.id).toBe('1');
+    });
+    expect(reported).toEqual(['view failed', 'view failed']);
   });
 });
 

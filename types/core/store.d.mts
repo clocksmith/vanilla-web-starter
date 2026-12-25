@@ -18,6 +18,7 @@ export type StopSignal = {
     addEventListener(type: 'abort', listener: () => void, options?: {
         once?: boolean;
     }): void;
+    removeEventListener(type: 'abort', listener: () => void): void;
 };
 export type FollowAfterLoadOptions<Snapshot, Event> = {
     /** Fetches the starting state. Called once, after `subscribe`. */
@@ -26,7 +27,10 @@ export type FollowAfterLoadOptions<Snapshot, Event> = {
     readonly subscribe: (listener: (event: Event) => void) => () => void;
     readonly onSnapshot: (snapshot: Snapshot) => void;
     readonly onEvent: (event: Event) => void;
-    /** Called when `load` rejects. Following has already stopped by then. */
+    /**
+     * Called when `load` rejects or throws, or when applying the snapshot or a held event throws.
+     * Following has already stopped by then.
+     */
     readonly onError?: (error: unknown) => void;
     /** Aborting it is the same as calling the returned `stop`. */
     readonly signal?: StopSignal;

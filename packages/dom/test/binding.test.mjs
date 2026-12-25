@@ -349,6 +349,18 @@ describe('createEmitter and scope.subscribe', () => {
   });
 });
 
+describe('createSignal listeners', () => {
+  it('does not call a listener removed by an earlier one in the same notification', () => {
+    const signal = createSignal(0);
+    const second = vi.fn();
+    let offSecond = () => {};
+    signal.subscribe(() => offSecond());
+    offSecond = signal.subscribe(second);
+    signal.set(1);
+    expect(second).not.toHaveBeenCalled();
+  });
+});
+
 describe('keyedList.get', () => {
   it('returns the live row so one row can be updated without a list pass', () => {
     const container = el('ul');

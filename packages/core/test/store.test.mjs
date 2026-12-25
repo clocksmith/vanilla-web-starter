@@ -31,6 +31,16 @@ describe('createStore', () => {
     expect(calls).toEqual(['first', 'second', 'second']);
   });
 
+  it('does not call a listener removed by an earlier one in the same notification', () => {
+    const store = createStore(0);
+    const removed = vi.fn();
+    let stop;
+    store.subscribe(() => stop());
+    stop = store.subscribe(removed);
+    store.set(1);
+    expect(removed).not.toHaveBeenCalled();
+  });
+
   it('tells every listener when one throws, then rethrows the first error', () => {
     const store = createStore(0);
     const calls = [];
@@ -181,6 +191,57 @@ describe('followAfterLoad', () => {
     followAfterLoad({ ...never.options, signal: controller.signal });
     expect(never.options.load).not.toHaveBeenCalled();
     expect(never.listeners.size).toBe(0);
+  });
+
+  it('releases its abort listener when stopped, so a long-lived signal does not collect them', () => {
+    const { signal } = new AbortController();
+    const added = vi.spyOn(signal, 'addEventListener');
+    const removed = vi.spyOn(signal, 'removeEventListener');
+    followAfterLoad({ ...harness().options, signal })();
+    expect(added).toHaveBeenCalledTimes(1);
+    expect(removed).toHaveBeenCalledWith('abort', added.mock.calls[0][1]);
+  });
+
+  it('stops following when the snapshot cannot be applied, and reports that error', async () => {
+    const h = harness();
+    const onError = vi.fn();
+    followAfterLoad({
+      ...h.options,
+      onSnapshot: () => {
+        throw new Error('snapshot boom');
+      },
+      onError,
+    });
+    h.emit('held');
+    h.resolve(['a']);
+    await h.settled();
+    await Promise.resolve();
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(h.seen).toEqual([]);
+    expect(h.listeners.size).toBe(0);
+  });
+
+  it('leaves that error unhandled, and so reported, when there is no onError', async () => {
+    const h = harness();
+    const runner = process.listeners('unhandledRejection');
+    const reported = [];
+    process.removeAllListeners('unhandledRejection');
+    process.on('unhandledRejection', (error) => reported.push(error.message));
+    try {
+      followAfterLoad({
+        ...h.options,
+        onSnapshot: () => {
+          throw new Error('snapshot boom');
+        },
+      });
+      h.resolve(['a']);
+      await h.settled();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    } finally {
+      process.removeAllListeners('unhandledRejection');
+      for (const listener of runner) process.on('unhandledRejection', listener);
+    }
+    expect(reported).toEqual(['snapshot boom']);
   });
 
   it('unsubscribes and reports onError when load throws synchronously', async () => {

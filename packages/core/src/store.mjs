@@ -19,6 +19,7 @@ export function createStore(initial) {
       let failed = false;
       let firstError;
       for (const listener of [...listeners]) {
+        if (!listeners.has(listener)) continue;
         try {
           listener();
         } catch (error) {
@@ -46,6 +47,9 @@ export function createStore(initial) {
  *
  * Returns `stop`. After `stop` no callback runs again, including for a load still in flight, so
  * starting a second follow after stopping the first can never show the first one's late result.
+ *
+ * If applying the snapshot or a held event throws, following stops and `onError` gets the error;
+ * without an `onError` it is left unhandled so that it is still reported.
  */
 export function followAfterLoad(options) {
   const { load, subscribe, onSnapshot, onEvent, onError, signal } = options;
@@ -56,6 +60,7 @@ export function followAfterLoad(options) {
     if (stopped) return;
     stopped = true;
     held = null;
+    signal?.removeEventListener('abort', stop);
     unsubscribe?.();
   };
   if (signal?.aborted) return stop;
@@ -83,11 +88,17 @@ export function followAfterLoad(options) {
   loading.then(
     (snapshot) => {
       if (stopped) return;
-      onSnapshot(snapshot);
-      // By index: an event raised while replaying joins the end of the queue and keeps its place.
-      const queue = held ?? [];
-      for (let i = 0; i < queue.length && !stopped; i += 1) onEvent(queue[i]);
-      held = null;
+      try {
+        onSnapshot(snapshot);
+        // By index: an event raised while replaying joins the end of the queue and keeps its place.
+        const queue = held ?? [];
+        for (let i = 0; i < queue.length && !stopped; i += 1) onEvent(queue[i]);
+        held = null;
+      } catch (error) {
+        stop();
+        if (!onError) throw error;
+        onError(error);
+      }
     },
     (error) => {
       if (stopped) return;

@@ -108,12 +108,7 @@ export function createSelectableList(initial) {
   const update = (next) => {
     props = next;
     setAttr(root, 'aria-label', next.label);
-    const focused = root.ownerDocument.activeElement;
     rows.update(next.items.map((item) => ({ item, current: item.key === next.currentKey })));
-    // A browser drops focus from a row that had to move; give it back to the same button.
-    if (focused instanceof HTMLElement && root.contains(focused)) {
-      if (root.ownerDocument.activeElement !== focused) focused.focus();
-    }
   };
 
   update(initial);
