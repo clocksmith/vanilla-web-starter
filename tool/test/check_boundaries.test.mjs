@@ -75,6 +75,10 @@ describe('checkArchitecture', () => {
       "<script type=module src='//cdn.example/x.mjs'></script>",
       '<link rel="stylesheet" href="http://cdn.example/x.css" />',
       '<link rel="preload" as="script"\n href=https://cdn.example/x.js>',
+      '<link rel="canonical stylesheet" href="https://cdn.example/x.css" />',
+      '<script data-note="a > b" src="https://cdn.example/x.js"></script>',
+      '<iframe src="https://cdn.example/"></iframe>',
+      '<base href="https://cdn.example/" />',
     ]) {
       expect(withTag(tag)).toEqual(['external-code']);
     }
@@ -82,6 +86,10 @@ describe('checkArchitecture', () => {
       '<!-- <script src="https://cdn.example/x.js"></script> -->',
       '<link rel="canonical" href="https://example.com/" />',
       '<link rel="icon" href="./icon.svg" />',
+      '<link rel="me" href="https://social.example/@x" />',
+      '<link rel="alternate" hreflang="fr" href="https://fr.example/" />',
+      '<link rel="preconnect" href="https://api.example/" />',
+      '<script type="module" src="./src/main.mjs" data-src="https://example.com/"></script>',
     ]) {
       expect(withTag(tag)).toEqual([]);
     }

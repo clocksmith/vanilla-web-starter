@@ -33,11 +33,24 @@ const FORBIDDEN_MANIFESTS = new Set([
 ]);
 
 // Module imports are checked in the JavaScript itself. A page can also load code or styles by tag.
+// This reads ordinary markup; it is a reminder for authors, not a defence against hidden URLs.
+const LOADING_RELS = new Set(['stylesheet', 'preload', 'modulepreload', 'prefetch', 'manifest']);
+
 function checkNoExternalCode(file, html, violations) {
   const markup = html.replace(/<!--[\s\S]*?-->/g, '');
-  for (const [tag] of markup.matchAll(/<(?:script|link)\b[^>]*>/gi)) {
-    if (/\brel\s*=\s*["']?canonical\b/i.test(tag)) continue;
-    if (/\b(?:src|href)\s*=\s*["']?\s*(?:https?:)?\/\//i.test(tag)) {
+  for (const [tag, name, rest] of markup.matchAll(/<(script|link|iframe|base)\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/gi)) {
+    const attributes = new Map(
+      [...rest.matchAll(/(?<=^|[\s"'])([a-z][a-z-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi)].map(
+        ([, key, double, single, bare]) => [key.toLowerCase(), (double ?? single ?? bare).trim()],
+      ),
+    );
+    const element = name.toLowerCase();
+    if (element === 'link') {
+      const rels = (attributes.get('rel') ?? '').toLowerCase().split(/\s+/);
+      if (!rels.some((rel) => LOADING_RELS.has(rel))) continue;
+    }
+    const url = attributes.get(element === 'link' || element === 'base' ? 'href' : 'src') ?? '';
+    if (/^(?:https?:)?\/\//i.test(url)) {
       violations.push({
         file,
         rule: 'external-code',
