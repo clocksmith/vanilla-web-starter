@@ -234,12 +234,60 @@ describe('checkArchitecture', () => {
       `export const bad = (n) => { n.style.color = 'red'; };\n`,
       `export const bad = (n) => { n.setAttribute('style', 'color:red'); };\n`,
       `export const bad = (n) => { n.insertAdjacentHTML('beforeend', 'x'); };\n`,
+      `export const bad = (n) => { n['innerHTML'] = 'x'; };\n`,
+      `export const bad = (n) => n.ownerDocument.createElement('div');\n`,
+      `export const bad = (n) => n.ownerDocument?.createElementNS('ns', 'path');\n`,
+      `export const bad = (n) => { n.replaceWith('x'); };\n`,
+      `export const bad = (n) => { n.setHTMLUnsafe('x'); };\n`,
     ];
     for (const source of forbidden) {
       expect(rulesFor({ [presentation]: source }, presentation)).toEqual(['markup']);
     }
     const allowed = `import { setChildren } from '../../../../../packages/dom/src/index.mjs';\nexport const ok = (slot, child) => {\n  const opts = { style: 'compact', className: 'note' };\n  setChildren(slot, child);\n  return opts.style;\n};\n`;
     expect(rulesFor({ [presentation]: allowed }, presentation)).toEqual([]);
+  });
+
+  it('sends listeners through a Scope outside the layers that own their own cleanup', () => {
+    const source = `export const watch = (n, f) => { n.addEventListener('click', f); };\n`;
+    expect(rulesFor({ [presentation]: source }, presentation)).toEqual(['listener']);
+    const control = 'example/src/controls/Counter.mjs';
+    expect(rulesFor({ [control]: source }, control)).toEqual(['listener']);
+    const api = 'example/src/features/tasks/infrastructure/watch.mjs';
+    expect(rulesFor({ [api]: source }, api)).toEqual([]);
+    const property = `export const watch = (n, f) => { n.onclick = f; };\n`;
+    expect(rulesFor({ [presentation]: property }, presentation)).toEqual(['listener']);
+    for (const ordinary of [
+      `export const stopOn = (signal, stop) => signal.addEventListener('abort', stop);\n`,
+      `export const mark = (options) => { options.once = true; };\n`,
+      `export const has = (n, f) => n.onclick === f;\n`,
+    ])
+      expect(rulesFor({ [presentation]: ordinary }, presentation)).toEqual([]);
+    const scoped = `export const watch = (scope, n, f) => scope.listen(n, 'click', f);\n`;
+    expect(rulesFor({ [presentation]: scoped }, presentation)).toEqual([]);
+  });
+
+  it('refuses code and styles held inline in any page', () => {
+    const page = 'example/second/index.html';
+    const withTag = (tag) => rulesFor({ [page]: `<!doctype html><body>${tag}</body>` }, page);
+    for (const tag of [
+      '<script>fetch("/x")</script>',
+      '<script type="module">import "./src/main.mjs";</script>',
+      '<script type="importmap">{"imports":{"x":"https://cdn.example/x.js"}}</script>',
+      '<button type="button" onclick="go()">Go</button>',
+    ]) {
+      expect(withTag(tag)).toEqual(['inline-code']);
+    }
+    expect(withTag('<style>body{margin:0}</style>')).toEqual(['style-ownership']);
+    expect(withTag('<p style="color:red">x</p>')).toEqual(['style-ownership']);
+    for (const tag of [
+      '<script type="module" src="../src/main.mjs"></script>',
+      '<script type="application/json">{"note":"<b style=x onclick=y>"}</script>',
+      '<script type="x-shader/x-fragment">void main() {}</script>',
+      '<!-- <script>x</script> <p style="color:red"> -->',
+      '<p data-style="x" title="one onclick=two">x</p>',
+    ]) {
+      expect(withTag(tag)).toEqual([]);
+    }
   });
 
   it('enforces style ownership in packages/ui/styles.css rather than HTML or app sources', () => {

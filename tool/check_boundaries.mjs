@@ -32,19 +32,43 @@ const FORBIDDEN_MANIFESTS = new Set([
   'node_modules',
 ]);
 
-// Module imports are checked in the JavaScript itself. A page can also load code or styles by tag.
-// This reads ordinary markup; it is a reminder for authors, not a defence against hidden URLs.
+// Module imports are checked in the JavaScript itself. A page can also load code or styles by tag,
+// or hold them inline, where no other check reads them. This reads ordinary markup; it is a
+// reminder for authors, not a defence against hidden URLs.
 const LOADING_RELS = new Set(['stylesheet', 'preload', 'modulepreload', 'prefetch', 'manifest']);
+const LOADING_TAGS = new Set(['script', 'link', 'iframe', 'base']);
 
-function checkNoExternalCode(file, html, violations) {
-  const markup = html.replace(/<!--[\s\S]*?-->/g, '');
-  for (const [tag, name, rest] of markup.matchAll(/<(script|link|iframe|base)\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/gi)) {
+function checkPage(file, html, violations) {
+  const markup = html
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/(<script\b(?:"[^"]*"|'[^']*'|[^>"'])*>)[\s\S]*?(?=<\/script)/gi, '$1');
+  for (const [tag, name, rest] of markup.matchAll(/<([a-z][\w-]*)\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/gi)) {
     const attributes = new Map(
       [...rest.matchAll(/(?<=^|[\s"'])([a-z][a-z-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi)].map(
         ([, key, double, single, bare]) => [key.toLowerCase(), (double ?? single ?? bare).trim()],
       ),
     );
     const element = name.toLowerCase();
+    if (element === 'style' || attributes.has('style')) {
+      violations.push({
+        file,
+        rule: 'style-ownership',
+        message: `${tag} holds styles inline. Place reset and tokens in packages/ui/styles.css.`,
+      });
+    }
+    const handler = [...attributes.keys()].find((key) => /^on[a-z]+$/.test(key));
+    // A script with any other type, such as application/json, is a data block, not code. An import
+    // map changes what modules load.
+    const type = attributes.get('type')?.toLowerCase() ?? '';
+    const runs = element === 'script' && /^$|^module$|^importmap$|^speculationrules$|javascript$/.test(type);
+    if (handler || (runs && !attributes.has('src'))) {
+      violations.push({
+        file,
+        rule: 'inline-code',
+        message: `${tag} holds code inline${handler ? ` in "${handler}"` : ''}, where the module checks cannot read it. Move it to a .mjs file.`,
+      });
+    }
+    if (!LOADING_TAGS.has(element)) continue;
     if (element === 'link') {
       const rels = (attributes.get('rel') ?? '').toLowerCase().split(/\s+/);
       if (!rels.some((rel) => LOADING_RELS.has(rel))) continue;
@@ -76,7 +100,7 @@ function checkNoPackageManifests(root, violations) {
         });
         continue;
       }
-      if (entry.isFile() && entry.name.endsWith('.html')) checkNoExternalCode(rel, readFileSync(full, 'utf8'), violations);
+      if (entry.isFile() && entry.name.endsWith('.html')) checkPage(rel, readFileSync(full, 'utf8'), violations);
       if (entry.isDirectory() && !entry.isSymbolicLink()) walk(full);
     }
   };
@@ -524,6 +548,17 @@ const ASSIGN_OPS = new Set([
   '^=',
 ]);
 const FORBIDDEN_MUTATION_PROPS = new Set(['innerHTML', 'outerHTML', 'className', 'cssText', 'style']);
+const FORBIDDEN_MARKUP_CALLS = new Set([
+  'insertAdjacentHTML',
+  'setHTMLUnsafe',
+  'createElement',
+  'createElementNS',
+  'replaceWith',
+]);
+// `node.onclick = f` keeps a listener that no Scope removes. Common names only, so that ordinary
+// fields such as `options.once` are not caught.
+const HANDLER_PROPERTY =
+  /^on(?:click|change|input|submit|focus|blur|load|error|message|scroll|resize|(?:key|mouse|pointer|touch|drag)[a-z]+)$/;
 
 function analyzeModule(tokens) {
   const specifiers = [];
@@ -531,6 +566,7 @@ function analyzeModule(tokens) {
   const unresolvable = [];
   const domMutations = [];
   const unboundIdentifiers = [];
+  let addsListener = false;
 
   const bindingIndices = new Set();
   const topScope = new Set();
@@ -667,12 +703,27 @@ function analyzeModule(tokens) {
       }
     }
 
+    // The same assignment spelled with a string key: node['innerHTML'] = value
+    if (
+      t.type === 'punct' &&
+      t.value === '[' &&
+      FORBIDDEN_MUTATION_PROPS.has(literalTokenValue(tokens[i + 1])) &&
+      tokens[i + 2]?.value === ']' &&
+      ASSIGN_OPS.has(tokens[i + 3]?.value)
+    ) {
+      domMutations.push(tokens[i + 1].value);
+    }
+
     // DOM mutations: member assignment or forbidden method calls
     if (t.type === 'punct' && (t.value === '.' || t.value === '?.') && tokens[i + 1]?.type === 'id') {
       const prop = tokens[i + 1].value;
       const afterProp = tokens[i + 2];
-      if (prop === 'insertAdjacentHTML' && afterProp?.value === '(') {
-        domMutations.push('insertAdjacentHTML()');
+      // An abort signal is not a page object: domain code may stop its own work on one.
+      const onAbort = afterProp?.value === '(' && literalTokenValue(tokens[i + 3]) === 'abort';
+      if (prop === 'addEventListener' && !onAbort) addsListener = true;
+      if (HANDLER_PROPERTY.test(prop) && ASSIGN_OPS.has(afterProp?.value)) addsListener = true;
+      if (FORBIDDEN_MARKUP_CALLS.has(prop) && afterProp?.value === '(') {
+        domMutations.push(`${prop}()`);
       } else if (
         (prop === 'setAttribute' || prop === 'removeAttribute') &&
         afterProp?.value === '('
@@ -1031,6 +1082,7 @@ function analyzeModule(tokens) {
     unresolvable,
     domMutations,
     unboundIdentifiers,
+    addsListener,
   };
 }
 
@@ -1156,20 +1208,6 @@ export function checkArchitecture({ root, policy }) {
   const styleSet = new Set(styleFiles);
   const publicEntriesByPkg = policy.publicEntries ?? {};
   const graph = new Map();
-
-  if (policy.htmlEntry) {
-    const htmlPath = join(root, policy.htmlEntry);
-    if (existsSync(htmlPath)) {
-      const html = readFileSync(htmlPath, 'utf8');
-      if (/<style\b/i.test(html) || /\sstyle\s*=/i.test(html)) {
-        report(
-          policy.htmlEntry,
-          'style-ownership',
-          'HTML entry must not embed <style> blocks or inline style attributes; place reset and tokens in packages/ui/styles.css.',
-        );
-      }
-    }
-  }
 
   for (const file of files) {
     const layerName = layerOf(file, policy);
@@ -1306,6 +1344,14 @@ export function checkArchitecture({ root, policy }) {
           `${layerName} may not mutate DOM markup or styles directly ("${mutation}"). Compose ui components instead.`,
         );
       }
+    }
+
+    if (facts.addsListener && !layer.listeners) {
+      report(
+        file,
+        'listener',
+        `${layerName} may not add a listener itself. Use \`scope.listen\`, or \`on\` when creating the element, so the listener ends with its owner.`,
+      );
     }
 
     if (!layer.platform) {

@@ -89,7 +89,7 @@ From state to DOM:
 - `tool/architecture.json` defines checked ownership; `docs/architecture.md` owns the component
   map and lifecycle rules.
 - Run `bash tool/check.sh --quick` while iterating (`check_syntax.mjs`, `check_boundaries.mjs`,
-  Node `node --test` suites), and `bash tool/check.sh` for the full gate including `tool/test_browser.mjs`,
+  `check_types.mjs` and the `node --test` suites), and `bash tool/check.sh` for the full gate including `tool/test_browser.mjs`,
   `tool/test/smoke_selftest.mjs`, and `tool/smoke_browser.mjs` in real headless Chromium.
 - `types/` is an optional mirror of `.d.mts` declarations for projects that type-check their own
   code ([types/README.md](types/README.md)). Nothing here imports it and it is the only place a
