@@ -82,6 +82,59 @@ describe('SessionTaskRepository', () => {
     expect(detail.task.note).toBe('Original note');
   });
 
+  it('aborts superseded same-session reads, leaves other ids and writes alone, and guards noncooperative plugins', async () => {
+    const lists = [];
+    const reads = [];
+    const writeResponse = deferred();
+    const repo = repository({
+      list: (signal) => {
+        const pending = { ...deferred(), signal };
+        lists.push(pending);
+        return pending.promise;
+      },
+      read: (id, signal) => {
+        const pending = { ...deferred(), id, signal };
+        reads.push(pending);
+        return pending.promise;
+      },
+      complete: () => writeResponse.promise,
+    });
+
+    const oldList = repo.refreshList();
+    const newList = repo.refreshList();
+    expect(lists[0].signal.aborted).toBe(true);
+    expect(lists[1].signal.aborted).toBe(false);
+    lists[0].resolve([task({ revision: 99 })]);
+    await oldList;
+    expect(repo.listSnapshot().loading).toBe(true);
+    expect(repo.listSnapshot().tasks).toEqual([]);
+    lists[1].resolve([task()]);
+    await newList;
+    expect(repo.snapshot('1').task.revision).toBe(7);
+
+    const oldRead = repo.refresh('1');
+    const otherRead = repo.refresh('2');
+    const newRead = repo.refresh('1');
+    expect(reads[0].signal.aborted).toBe(true);
+    expect(reads[1].signal.aborted).toBe(false);
+    expect(reads[2].signal.aborted).toBe(false);
+    reads[0].resolve(task({ revision: 99 }));
+    await oldRead;
+    expect(repo.snapshot('1').loading).toBe(true);
+    const writing = repo.complete('1', 'Still writes');
+    reads[2].resolve(task({ revision: 7 }));
+    await newRead;
+    expect(repo.snapshot('1').pending).toBe(true);
+    writeResponse.resolve(task({ revision: 8, versionToken: 'new-token', completed: true, note: 'Still writes' }));
+    await writing;
+    expect(repo.snapshot('1').task.revision).toBe(8);
+    repo.close();
+    expect(reads[1].signal.aborted).toBe(true);
+    reads[1].resolve(task({ id: '2' }));
+    await otherRead;
+    expect(repo.snapshot('2').task).toBeUndefined();
+  });
+
   it('shares optimistic state between list and detail and rolls back a rejection', async () => {
     const server = new MemoryTaskServer({ latencyMs: 5 });
     const repo = repository(server.forAccount(A));

@@ -1,6 +1,7 @@
 /**
  * A value with listeners. Services write to it; views bind slices with `scope.bind`. Replace the
  * value, never mutate it, so a listener can tell what changed by comparing references.
+ * Every changed set notifies synchronously; DOM signal batching does not batch this store.
  */
 export type Store<T> = {
     get(): T;

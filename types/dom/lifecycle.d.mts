@@ -34,6 +34,11 @@ export type Scope = {
      * array or object each time.
      */
     bind<S, V>(source: Readable<S>, select: (state: S) => V, apply: (value: V, previous: V | undefined) => void, equals?: (a: V, b: V) => boolean): Disposer;
+    /**
+     * Like bind, but each apply owns a child scope and may return an additional disposer.
+     * They are disposed before the next changed selection, on stop, or on failure.
+     */
+    bindScoped<S, V>(source: Readable<S>, select: (state: S) => V, apply: (value: V, previous: V | undefined, updateScope: Scope) => void | Disposer, equals?: (a: V, b: V) => boolean): Disposer;
     /** Schedules a one-shot timeout cancelled on dispose and detached once it fires. */
     timeout(fn: () => void, ms: number): Disposer;
     /** Schedules a repeating interval cancelled automatically on dispose. */

@@ -95,7 +95,7 @@ describe('task journey against the synthetic backend', () => {
     expect(screen.queryByText(/Plan the first release/)).toBeNull();
   });
 
-  it('keeps list rows, badges, and listeners stable over fifty real repository refreshes', async () => {
+  it('keeps list DOM stable and cleans read cancellation listeners over fifty real refreshes', async () => {
     const services = createDemoServices({ latencyMs: 0 });
     const createRepository = services.createTaskRepository;
     let repository;
@@ -109,6 +109,7 @@ describe('task journey against the synthetic backend', () => {
     first.focus();
     const create = vi.spyOn(document, 'createElement');
     const listen = vi.spyOn(EventTarget.prototype, 'addEventListener');
+    const unlisten = vi.spyOn(EventTarget.prototype, 'removeEventListener');
     try {
       for (let i = 0; i < 50; i += 1) {
         await repository.refreshList();
@@ -117,10 +118,17 @@ describe('task journey against the synthetic backend', () => {
         expect(document.activeElement).toBe(first);
       }
       expect(create).not.toHaveBeenCalled();
-      expect(listen).not.toHaveBeenCalled();
+      // Reads now own transient abort listeners; no DOM listeners may be added,
+      // and each request must remove exactly the abort listener it installed.
+      expect(listen.mock.calls.length).toBe(50);
+      expect(listen.mock.calls.every(([type]) => type === 'abort')).toBe(true);
+      expect(unlisten.mock.calls.map(([type, fn]) => [type, fn])).toEqual(
+        listen.mock.calls.map(([type, fn]) => [type, fn]),
+      );
     } finally {
       create.mockRestore();
       listen.mockRestore();
+      unlisten.mockRestore();
     }
   });
 

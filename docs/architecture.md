@@ -79,7 +79,12 @@ scope.bind(
 ```
 
 The second argument selects what the output needs. The last argument applies it now and again
-when that selection changes. Disposing the scope stops the binding.
+when that selection changes. Disposing the scope stops the binding. If an apply throws, the
+binding tears down its subscription and propagates the error. Use `scope.bindScoped` if an
+apply starts work that must be replaced: its third argument is a child scope for that update,
+and it may return a disposer. Both are cleaned up before the next changed selection or when
+the binding ends. Reentrant notifications finish the current apply before applying the newest
+selection.
 
 ### Keep a row when it moves
 
@@ -103,9 +108,9 @@ scopes:
 
 - `el(tag, props, ...children)` / `svg(tag, props, ...children)` / `createSlot()` / `fragment()` / `nextId()` — build real HTML/SVG elements with attributes, CSS custom properties, datasets, and listeners.
 - `setChildren(parent, ...children)` / `setAttr()` / `setStyle()` / `setInputValue()` — update attributes, styles, values, or children on existing nodes. Retaining a child in place avoids detaching it; reordering children can move a focused node and drop focus.
-- `keyedList(container, keyOf, createRow)` — updates retained rows and disposes removed rows. When reordering, it uses the browser's state-preserving move when available and attempts to restore focus and text selection otherwise.
+- `keyedList(container, keyOf, createRow)` — updates retained rows and disposes removed rows. Duplicate keys are refused before mutation, all removed row disposers run even when one throws, and reordering uses the browser's state-preserving move on connected parents when available; otherwise it attempts to restore focus and text selection.
 - `createScope()` — hierarchical teardown (`onCleanup`, `listen`, `subscribe`, `child`, `dispose`) to release registered listeners, timers, and store subscriptions at teardown.
-- `createSignal(initial)` / `batch(fn)` — minimal synchronous observable values with batched notification.
+- `createSignal(initial)` / `batch(fn)` — minimal observable values with batched signal notification. Core's `createStore` is a separate synchronous store: each changed set notifies immediately, even in a DOM `batch`; neither requires the other.
 - `scope.bind(store, select, apply, equals?)` — keeps existing DOM in step with one slice of a store: applies now, again only when the selection changes, and stops with the scope. Each view binds what it shows, so no shared render function has to remember every view. `shallowEqual` is the comparison for selections that build an array or object.
 - `createEmitter()` — change events for updates that are not a single value; `scope.subscribe(emitter.subscribe, listener)` passes the event through. `keyedList(...).get(key)` returns one live row for a targeted update.
 - `mount(container, (scope) => node)` — mounts an imperative root view and returns `{ unmount }`.

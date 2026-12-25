@@ -2,7 +2,21 @@ import { AppFailure } from '../../../../../packages/core/src/index.mjs';
 import { completeTask } from '../domain/task.mjs';
 import { accountKey, createMemoryPersistence } from './taskPersistence.mjs';
 
-const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const delay = (ms, signal) => new Promise((resolve, reject) => {
+  if (signal?.aborted) {
+    reject(new AppFailure('unavailable'));
+    return;
+  }
+  const id = setTimeout(() => {
+    signal?.removeEventListener('abort', cancel);
+    resolve();
+  }, ms);
+  const cancel = () => {
+    clearTimeout(id);
+    reject(new AppFailure('unavailable'));
+  };
+  signal?.addEventListener('abort', cancel, { once: true });
+});
 
 /** A synthetic server with an explicit account-scoped persistence plugin. */
 export class MemoryTaskServer {
@@ -24,14 +38,14 @@ export class MemoryTaskServer {
   forAccount = (identity) => {
     const account = accountKey(identity);
     return {
-      list: async () => {
+      list: async (signal) => {
         const snapshot = this.#state(identity).tasks;
-        await delay(this.latencyMs);
+        await delay(this.latencyMs, signal);
         return snapshot;
       },
-      read: async (id) => {
+      read: async (id, signal) => {
         const task = this.#state(identity).tasks.find((task) => task.id === id);
-        await delay(this.latencyMs);
+        await delay(this.latencyMs, signal);
         if (!task) throw new AppFailure('validation');
         return task;
       },

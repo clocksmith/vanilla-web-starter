@@ -28,13 +28,15 @@ export function createHttpTaskTransport({
     throw new TypeError('Task request timeout must be a positive integer in milliseconds');
   }
   const base = baseUrl.replace(/\/$/, '');
-  const send = async (identity, signal, path, options = {}) => {
+  const send = async (identity, signal, path, options = {}, readSignal) => {
     const headers = { Accept: 'application/json', ...options.headers };
     if (demo) headers['X-Demo-Account'] = identity.accountId;
     if (signal?.aborted) throw new AppFailure('sessionExpired');
+    if (readSignal?.aborted) throw new AppFailure('unavailable');
     const controller = new AbortController();
     let timer;
     let cancel;
+    let cancelRead;
     // Race the entire request, including response decoding, because an injected transport
     // may ignore abort. The controller still cancels native fetch and body consumption.
     const interruption = new Promise((_, reject) => {
@@ -44,6 +46,8 @@ export function createHttpTaskTransport({
       };
       cancel = () => interrupt('sessionExpired');
       signal?.addEventListener('abort', cancel, { once: true });
+      cancelRead = () => interrupt('unavailable');
+      readSignal?.addEventListener('abort', cancelRead, { once: true });
       timer = setTimeout(() => interrupt('unavailable'), timeoutMs);
     });
     const perform = async () => {
@@ -73,6 +77,7 @@ export function createHttpTaskTransport({
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener('abort', cancel);
+      readSignal?.removeEventListener('abort', cancelRead);
     }
   };
   const result = {
@@ -80,17 +85,17 @@ export function createHttpTaskTransport({
       session.requireActive();
       const controller = new AbortController();
       session.registerCleanup(() => controller.abort());
-      const call = (path, options) => {
+      const call = (path, options, readSignal) => {
         session.requireActive();
-        return send(session.key.identity, controller.signal, path, options);
+        return send(session.key.identity, controller.signal, path, options, readSignal);
       };
       const checked = (value, id) => {
         if (!isTask(value) || value.id !== id) throw new AppFailure('unexpected');
         return value;
       };
       return {
-        list: async () => {
-          const tasks = await call('');
+        list: async (signal) => {
+          const tasks = await call('', undefined, signal);
           if (
             !Array.isArray(tasks) ||
             !tasks.every(isTask) ||
@@ -100,7 +105,7 @@ export function createHttpTaskTransport({
           }
           return tasks;
         },
-        read: async (id) => checked(await call('/' + encodeURIComponent(id)), id),
+        read: async (id, signal) => checked(await call('/' + encodeURIComponent(id), undefined, signal), id),
         complete: async (id, { note, etag, operationId, originalRevision }) => {
           const task = checked(
             await call('/' + encodeURIComponent(id) + '/complete', {

@@ -173,6 +173,61 @@ describe('template plugins', () => {
     }
   });
 
+  it('aborts only superseded HTTP reads even when the fetch implementation ignores abort', async () => {
+    const coordinator = new SessionCoordinator();
+    await coordinator.activate(identity);
+    const session = coordinator.state.session;
+    const calls = [];
+    const original = {
+      id: '1', title: 'Task', revision: 7, versionToken: 'v7', completed: false, note: '',
+    };
+    const transport = createHttpTaskTransport({
+      request: (path, options) => new Promise((resolve) => calls.push({ path, options, resolve })),
+    });
+    const repository = new SessionTaskRepository({
+      session, api: transport.forSession(session), newOperationId: () => 'operation',
+    });
+    try {
+      const oldList = repository.refreshList();
+      const newList = repository.refreshList();
+      await oldList;
+      assert.equal(calls[0].options.signal.aborted, true);
+      assert.equal(calls[1].options.signal.aborted, false);
+      assert.equal(repository.listSnapshot().failure, undefined);
+      calls[1].resolve(new Response(JSON.stringify([original])));
+      await newList;
+      const write = repository.complete('1', 'Done');
+      const oldRead = repository.refresh('1');
+      const newRead = repository.refresh('1');
+      await oldRead;
+      assert.equal(calls[2].options.method, 'POST');
+      assert.equal(calls[2].options.signal.aborted, false);
+      assert.equal(calls[3].options.signal.aborted, true);
+      assert.equal(calls[4].options.signal.aborted, false);
+      calls[4].resolve(new Response(JSON.stringify(original)));
+      await newRead;
+      calls[2].resolve(new Response(JSON.stringify({
+        ...original, completed: true, note: 'Done', revision: 8, versionToken: 'v8',
+      })));
+      await write;
+      assert.equal(repository.snapshot('1').task.completed, true);
+      assert.equal(repository.snapshot('1').needsRetry, false);
+    } finally {
+      await coordinator.dispose();
+    }
+  });
+
+  it('cancels simulated memory reads without changing stored task state', async () => {
+    const api = new MemoryTaskServer({ latencyMs: 30 }).forAccount(identity);
+    for (const read of [(signal) => api.list(signal), (signal) => api.read('1', signal)]) {
+      const controller = new AbortController();
+      const pending = read(controller.signal);
+      controller.abort();
+      await assert.rejects(pending, { kind: 'unavailable' });
+    }
+    assert.equal((await api.read('1')).completed, false);
+  });
+
   it('bounds a hanging fetch or JSON body even if the injected transport ignores abort', async (t) => {
     const coordinator = new SessionCoordinator();
     await coordinator.activate(identity);

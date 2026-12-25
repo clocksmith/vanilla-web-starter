@@ -101,6 +101,7 @@ export type KeyedListHandle<T, R extends KeyedRow<T> = KeyedRow<T>> = {
 /**
  * Reconciles a keyed list directly inside `container` without a virtual DOM.
  * Uses LIS ordering so surviving elements (and focus inside them) stay anchored when possible.
+ * Duplicate keys are rejected before mutation. All removed rows are disposed even if one throws.
  * `createRow(item)` must show its first item itself; `row.update` runs only for later items.
  */
 export declare function keyedList<T, R extends KeyedRow<T> = KeyedRow<T>>(container: Element, keyOf: (item: T) => string, createRow: (item: T) => R): KeyedListHandle<T, R>;

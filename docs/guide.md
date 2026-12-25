@@ -63,7 +63,10 @@ Replace the auth factory with your provider-specific adapter (server-authorized 
 session-cookie revocation and stale-response handling). Replace transport with
 `createHttpTaskTransport({ baseUrl: '/api/tasks' })`. Production transport uses same-origin
 credentials, rejects redirects, validates response shapes and aborts pending fetches when its
-session closes. Every request (including the response body) has one 15-second deadline; tune
+session closes. List/detail reads also take an optional AbortSignal: a newer request for the
+same list or task aborts the old one. Repository generation checks still discard stale replies
+from plugins that ignore the signal. Superseding reads never abort a completion or retry.
+Every HTTP request (including the response body) has one 15-second deadline; tune
 `timeoutMs` at composition when needed. A timeout is unavailable/uncertain, not proof the server
 rejected a write. Retry the original idempotency key, version token and note. It sends **no
 caller-selected identity header**.

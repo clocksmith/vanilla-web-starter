@@ -19,6 +19,7 @@ export class SessionTaskRepository {
   #readFailures = new Map();
   #failures = new Map();
   #readGenerations = new Map();
+  #readControllers = new Map();
   #loading = new Set();
   #unregisterCleanup;
   #ids = [];
@@ -26,6 +27,7 @@ export class SessionTaskRepository {
   #listLoading = false;
   #listFailure;
   #listGeneration = 0;
+  #listController = null;
   #mutationGeneration = 0;
   #closed = false;
   // Snapshots are rebuilt only after a change, so readers get a stable object between changes.
@@ -145,15 +147,22 @@ export class SessionTaskRepository {
   refreshList = async () => {
     this.#requireActive();
     const generation = ++this.#listGeneration;
+    const previous = this.#listController;
+    const controller = new AbortController();
+    this.#listController = controller;
     const mutation = this.#mutationGeneration;
     const startedAt = Date.now();
     this.#listLoading = true;
     this.#listFailure = undefined;
-    this.#emit();
+    const current = () => this.#active && generation === this.#listGeneration;
+    previous?.abort();
     try {
-      const tasks = await this.#api.list();
-      // After every await: the account may have changed, or a newer refresh may have started.
-      if (!this.#active || generation !== this.#listGeneration) return;
+      if (!current()) return;
+      this.#emit();
+      if (!current()) return;
+      const tasks = await this.#api.list(controller.signal);
+      // A plugin may ignore abort; only the latest generation can publish.
+      if (!current()) return;
       for (const task of tasks) this.#merge(task);
       // A stale list still populates initial list membership so first load never stays blank,
       // while confirmed revisions are protected by #merge().
@@ -167,7 +176,7 @@ export class SessionTaskRepository {
         elapsedMs: Date.now() - startedAt,
       });
     } catch (error) {
-      if (this.#active && generation === this.#listGeneration) {
+      if (current()) {
         const failure = failureKindOf(error);
         this.#listFailure = failure;
         this.#diagnostics.record({
@@ -178,7 +187,8 @@ export class SessionTaskRepository {
         });
       }
     } finally {
-      if (this.#active && generation === this.#listGeneration) {
+      if (current()) {
+        this.#listController = null;
         this.#listLoading = false;
         this.#emit();
       }
@@ -189,13 +199,19 @@ export class SessionTaskRepository {
     this.#requireActive();
     const generation = (this.#readGenerations.get(id) ?? 0) + 1;
     this.#readGenerations.set(id, generation);
+    const previous = this.#readControllers.get(id);
+    const controller = new AbortController();
+    this.#readControllers.set(id, controller);
     const startedAt = Date.now();
     this.#loading.add(id);
     this.#readFailures.delete(id);
-    this.#emit();
     const current = () => this.#active && generation === this.#readGenerations.get(id);
+    previous?.abort();
     try {
-      const task = await this.#api.read(id);
+      if (!current()) return;
+      this.#emit();
+      if (!current()) return;
+      const task = await this.#api.read(id, controller.signal);
       if (!current()) return;
       this.#merge(task);
       this.#diagnostics.record({
@@ -216,6 +232,7 @@ export class SessionTaskRepository {
       }
     } finally {
       if (current()) {
+        this.#readControllers.delete(id);
         this.#loading.delete(id);
         this.#emit();
       }
@@ -323,6 +340,11 @@ export class SessionTaskRepository {
   close = () => {
     if (this.#closed) return;
     this.#closed = true;
+    this.#listController?.abort();
+    this.#listController = null;
+    for (const controller of this.#readControllers.values()) controller.abort();
+    this.#readControllers.clear();
+    this.#readGenerations.clear();
     this.#unregisterCleanup();
     this.#listeners.clear();
     this.#confirmed.clear();

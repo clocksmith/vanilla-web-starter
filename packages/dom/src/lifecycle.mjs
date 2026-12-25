@@ -82,27 +82,10 @@ export function createScope() {
       return off;
     },
     bind(source, select, apply, equals = Object.is) {
-      if (isDisposed) return () => {};
-      let current = select(source.get());
-      if (isDisposed) return () => {};
-      let applied = false;
-      const off = scope.subscribe(
-        (listener) => source.subscribe(listener),
-        () => {
-          const next = select(source.get());
-          if (isDisposed) return;
-          if (equals(current, next)) return;
-          const previous = current;
-          current = next;
-          // A source may notify while it is being subscribed to (for example to start loading).
-          // The first apply below then already sees the newest value.
-          if (applied) apply(next, previous);
-        },
-      );
-      if (isDisposed) return off;
-      applied = true;
-      apply(current, undefined);
-      return off;
+      return bind(source, select, apply, equals, false);
+    },
+    bindScoped(source, select, apply, equals = Object.is) {
+      return bind(source, select, apply, equals, true);
     },
     timeout(fn, ms) {
       if (isDisposed) return () => {};
@@ -181,17 +164,95 @@ export function createScope() {
       abortController?.abort();
       const snapshot = [...cleanups];
       cleanups.clear();
-      let firstError = undefined;
+      let failed = false;
+      let firstError;
       for (let i = snapshot.length - 1; i >= 0; i -= 1) {
         try {
           snapshot[i]();
         } catch (error) {
-          if (firstError === undefined) firstError = error;
+          if (!failed) {
+            failed = true;
+            firstError = error;
+          }
         }
       }
-      if (firstError !== undefined) throw firstError;
+      if (failed) throw firstError;
     },
   };
+
+  // Each binding owns its subscription. Only scoped bindings also own per-update resources.
+  function bind(source, select, apply, equals, scoped) {
+    if (isDisposed) return () => {};
+    let current = select(source.get());
+    if (isDisposed) return () => {};
+    const lifetime = scope.child();
+    const stop = () => lifetime.dispose();
+    let updateScope;
+    let ready = false;
+    let applied = false;
+    let dirty = false;
+    let running = false;
+
+    const fail = (error) => {
+      try {
+        stop();
+      } catch {
+        // Preserve the application error after best-effort teardown.
+      }
+      throw error;
+    };
+    const flush = () => {
+      if (!ready || running || lifetime.disposed) return;
+      running = true;
+      let waves = 0;
+      try {
+        // A synchronous store or a cleanup may notify again inside apply. Finish the current
+        // update first, then read the latest value instead of nesting resource lifetimes.
+        do {
+          if (waves++ >= MAX_FLUSH_WAVES) throw new Error('Reactive binding cycle detected');
+          const reread = dirty;
+          dirty = false;
+          const next = reread ? select(source.get()) : current;
+          if (lifetime.disposed) return;
+          if (applied && equals(current, next)) continue;
+          if (lifetime.disposed) return;
+          const previous = applied ? current : undefined;
+          current = next;
+          applied = true;
+          if (scoped) {
+            updateScope?.dispose();
+            if (lifetime.disposed) return;
+            const update = lifetime.child();
+            updateScope = update;
+            const cleanup = apply(next, previous, update);
+            // If apply disposed the binding, onCleanup executes this immediately.
+            if (typeof cleanup === 'function') update.onCleanup(cleanup);
+          } else {
+            apply(next, previous);
+          }
+        } while (dirty && !lifetime.disposed);
+      } catch (error) {
+        fail(error);
+      } finally {
+        running = false;
+      }
+    };
+    try {
+      lifetime.subscribe(
+        (listener) => source.subscribe(listener),
+        () => {
+          dirty = true;
+          flush();
+        },
+      );
+      // A notification during subscribe is folded into the first apply, never applied twice.
+      ready = true;
+      flush();
+    } catch (error) {
+      fail(error);
+    }
+    return stop;
+  }
 
   return scope;
 }

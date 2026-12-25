@@ -215,6 +215,86 @@ describe('@vanilla-web-starter/dom (pure imperative)', () => {
     expect(disposed.sort()).toEqual(['a', 'b', 'c']);
   });
 
+  it('rejects duplicate list keys before updating, creating or disposing any row', () => {
+    const ul = el('ul');
+    const calls = [];
+    const list = keyedList(ul, (item) => item.id, (item) => {
+      calls.push(['create', item.id]);
+      const element = el('li', null, item.label);
+      return {
+        element,
+        update(next) { calls.push(['update', next.id]); element.textContent = next.label; },
+        dispose() { calls.push(['dispose', item.id]); },
+      };
+    });
+    list.update([{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }]);
+    const before = Array.from(ul.children);
+    const count = calls.length;
+    expect(() => list.update([{ id: 'a', label: 'changed' }, { id: 'a', label: 'duplicate' }])).toThrow('Duplicate keyedList key');
+    expect(calls.length).toBe(count);
+    expect(Array.from(ul.children)).toEqual(before);
+    expect(ul.textContent).toBe('AB');
+    expect(list.get('b').element).toBe(before[1]);
+    list.dispose();
+  });
+
+  it('uses ordinary insertion for detached keyed list moves', () => {
+    const ul = el('ul');
+    Object.defineProperty(ul, 'moveBefore', { value: () => { throw new Error('detached'); } });
+    const list = keyedList(ul, (id) => id, (id) => ({
+      element: el('li', null, id), update() {},
+    }));
+    list.update(['a', 'b', 'c']);
+    const before = list.get('a').element;
+    list.update(['c', 'a', 'b']);
+    expect(ul.textContent).toBe('cab');
+    expect(ul.children[1]).toBe(before);
+    list.dispose();
+  });
+
+  it('removes and disposes all omitted rows even if several cleanup callbacks fail', () => {
+    const ul = el('ul');
+    const disposed = [];
+    const list = keyedList(ul, (id) => id, (id) => ({
+      element: el('li', null, id), update() {},
+      dispose() {
+        disposed.push(id);
+        if (id !== 'c') throw new Error(id);
+      },
+    }));
+    list.update(['a', 'b', 'c', 'd']);
+    expect(() => list.update(['d'])).toThrow('a');
+    expect(disposed).toEqual(['a', 'b', 'c']);
+    expect(ul.textContent).toBe('d');
+    expect(list.get('a')).toBeUndefined();
+    expect(list.get('c')).toBeUndefined();
+    expect(() => list.dispose()).toThrow('d');
+    expect(ul.children.length).toBe(0);
+    expect(list.get('d')).toBeUndefined();
+    list.dispose();
+    expect(disposed).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('clears the whole list on dispose even when its first disposer throws', () => {
+    const ul = el('ul');
+    const cleaned = [];
+    const list = keyedList(ul, (id) => id, (id) => ({
+      element: el('li', null, id), update() {},
+      dispose() {
+        cleaned.push(id);
+        if (id === 'a') throw new Error('first');
+        if (id === 'b') throw new Error('second');
+      },
+    }));
+    list.update(['a', 'b', 'c']);
+    expect(() => list.dispose()).toThrow('first');
+    expect(cleaned).toEqual(['a', 'b', 'c']);
+    expect(ul.children.length).toBe(0);
+    for (const id of ['a', 'b', 'c']) expect(list.get(id)).toBeUndefined();
+    list.dispose();
+    expect(cleaned).toEqual(['a', 'b', 'c']);
+  });
+
   it('preserves focus and text selection when a focused row itself moves in keyedList', () => {
     for (const disableMoveBefore of [false, true]) {
       const ul = document.body.appendChild(el('ul'));

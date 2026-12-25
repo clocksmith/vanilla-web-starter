@@ -297,18 +297,34 @@ function computeLis(seq) {
  */
 export function keyedList(container, keyOf, createRow) {
   const rows = new Map();
+  function removeRows(keep) {
+    let failed = false;
+    let firstError;
+    const attempt = (fn) => {
+      try {
+        fn();
+      } catch (error) {
+        if (!failed) {
+          failed = true;
+          firstError = error;
+        }
+      }
+    };
+    for (const [key, row] of [...rows.entries()]) {
+      if (keep.has(key)) continue;
+      rows.delete(key);
+      attempt(() => row.element.remove());
+      attempt(() => row.dispose?.());
+    }
+    if (failed) throw firstError;
+  }
   return {
     get: (key) => rows.get(key),
     update(items) {
       const nextKeys = items.map(keyOf);
       const nextKeySet = new Set(nextKeys);
-      for (const [key, row] of [...rows.entries()]) {
-        if (!nextKeySet.has(key)) {
-          row.element.remove();
-          row.dispose?.();
-          rows.delete(key);
-        }
-      }
+      if (nextKeySet.size !== nextKeys.length) throw new Error('Duplicate keyedList key');
+      removeRows(nextKeySet);
       const oldIndexByEl = new Map();
       for (let i = 0; i < container.children.length; i += 1) {
         oldIndexByEl.set(container.children[i], i);
@@ -351,7 +367,7 @@ export function keyedList(container, keyOf, createRow) {
       }
 
       const lis = new Set(computeLis(oldIndices));
-      const canMoveBefore = typeof container.moveBefore === 'function';
+      const canMoveBefore = container.isConnected && typeof container.moveBefore === 'function';
       let anchor = null;
       for (let i = nextRows.length - 1; i >= 0; i -= 1) {
         const row = nextRows[i];
@@ -381,11 +397,7 @@ export function keyedList(container, keyOf, createRow) {
       }
     },
     dispose() {
-      for (const row of rows.values()) {
-        row.element.remove();
-        row.dispose?.();
-      }
-      rows.clear();
+      removeRows(new Set());
     },
   };
 }

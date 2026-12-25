@@ -1,3 +1,4 @@
+import { createStore } from '../../core/src/index.mjs';
 import { describe, expect, it, vi } from '../../../tool/browser_test_lib.mjs';
 import {
   batch,
@@ -137,6 +138,112 @@ describe('scope.bind', () => {
     expect(applyFromUpdateSelect.mock.calls).toEqual([[1, undefined]]);
   });
 
+  it('unsubscribes a failed initial apply while preserving the original error', () => {
+    const scope = createScope();
+    const unsub = vi.fn(() => { throw new Error('cleanup'); });
+    let listener;
+    const apply = vi.fn(() => { throw new Error('apply'); });
+    const source = { get: () => 1, subscribe: (fn) => { listener = fn; return unsub; } };
+    expect(() => scope.bind(source, (n) => n, apply)).toThrow('apply');
+    expect(unsub).toHaveBeenCalledTimes(1);
+    expect(scope.disposed).toBe(false);
+    listener();
+    expect(apply).toHaveBeenCalledTimes(1);
+    scope.dispose();
+    expect(unsub).toHaveBeenCalledTimes(1);
+  });
+
+  it('owns each scoped apply separately and cleans up in LIFO order, including its returned disposer', () => {
+    const scope = createScope();
+    const source = createSignal({ value: 1 });
+    const log = [];
+    const children = [];
+    const off = scope.bindScoped(source, (state) => state.value, (n, previous, update) => {
+      children.push(update);
+      log.push(['apply', n, previous]);
+      update.onCleanup(() => log.push(['child', n]));
+      return () => log.push(['return', n]);
+    });
+    source.set({ value: 1 });
+    expect(children.length).toBe(1);
+    source.set({ value: 2 });
+    expect(children[0].disposed).toBe(true);
+    expect(children[0].signal.aborted).toBe(true);
+    expect(log).toEqual([
+      ['apply', 1, undefined], ['return', 1], ['child', 1], ['apply', 2, 1],
+    ]);
+    off();
+    off();
+    source.set({ value: 3 });
+    scope.dispose();
+    expect(children[1].disposed).toBe(true);
+    expect(log.slice(-2)).toEqual([['return', 2], ['child', 2]]);
+    expect(log.length).toBe(6);
+  });
+
+  it('serializes reentrant scoped applies for a synchronous store', () => {
+    const source = createStore(0);
+    const scope = createScope();
+    const log = [];
+    scope.bindScoped(source, (n) => n, (n, previous, update) => {
+      log.push(['start', n, previous]);
+      update.onCleanup(() => log.push(['cleanup', n]));
+      if (n === 0) {
+        source.set(1);
+        source.set(2);
+        expect(update.disposed).toBe(false);
+      }
+      log.push(['end', n]);
+    });
+    expect(log).toEqual([
+      ['start', 0, undefined], ['end', 0], ['cleanup', 0], ['start', 2, 0], ['end', 2],
+    ]);
+    scope.dispose();
+    expect(log.at(-1)).toEqual(['cleanup', 2]);
+  });
+
+  it('tears down a scoped update on apply or cleanup failure without leaking subscriptions', () => {
+    for (const failAt of ['initial', 'update', 'cleanup']) {
+      const scope = createScope();
+      const source = createSignal(0);
+      const called = [];
+      const cleaned = [];
+      const bind = () => scope.bindScoped(source, (n) => n, (n, _previous, update) => {
+        called.push(n);
+        update.onCleanup(() => cleaned.push(n));
+        if (failAt === 'cleanup') update.onCleanup(() => { throw new Error('cleanup failure'); });
+        if ((n === 0 && failAt === 'initial') || (n === 1 && failAt === 'update')) {
+          update.onCleanup(() => { throw new Error('secondary cleanup'); });
+          throw new Error('apply failure');
+        }
+      });
+      if (failAt === 'initial') expect(bind).toThrow('apply failure');
+      else {
+        bind();
+        expect(() => source.set(1)).toThrow(failAt === 'cleanup' ? 'cleanup failure' : 'apply failure');
+      }
+      source.set(2);
+      scope.dispose();
+      expect(called).toEqual(failAt === 'update' ? [0, 1] : [0]);
+      expect(cleaned).toEqual(called);
+    }
+  });
+
+  it('cleans returned resources when a scoped apply disposes its owner synchronously', () => {
+    const scope = createScope();
+    const source = createSignal(1);
+    const clean = vi.fn();
+    const apply = vi.fn((_n, _previous, update) => {
+      update.onCleanup(clean);
+      scope.dispose();
+      return clean;
+    });
+    scope.bindScoped(source, (n) => n, apply);
+    expect(clean).toHaveBeenCalledTimes(2);
+    source.set(2);
+    expect(apply).toHaveBeenCalledTimes(1);
+  });
+
   it('skips rebuilt arrays and objects when given shallowEqual', () => {
     const scope = createScope();
     const store = createSignal({ ids: ['a', 'b'], other: 0 });
@@ -161,6 +268,19 @@ describe('scope.bind', () => {
       [0, undefined],
       [2, 0],
     ]);
+  });
+
+  it('leaves core stores synchronous inside DOM signal batches', () => {
+    const source = createStore(0);
+    const scope = createScope();
+    const log = [];
+    scope.bind(source, (n) => n, (n) => log.push(n));
+    batch(() => {
+      source.set(1);
+      source.set(2);
+      expect(log).toEqual([0, 1, 2]);
+    });
+    scope.dispose();
   });
 
   it('applies once with the newest value when the source notifies during subscribe', () => {
