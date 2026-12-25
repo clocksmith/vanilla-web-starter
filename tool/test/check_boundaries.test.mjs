@@ -67,6 +67,26 @@ describe('checkArchitecture', () => {
     expect(rulesFor({ 'example/node_modules/pkg/index.js': '' })).toEqual(['no-package-json']);
   });
 
+  it('forbids code and styles that a page loads from another site', () => {
+    const page = 'example/index.html';
+    const withTag = (tag) => rulesFor({ [page]: baseline[page].replace('</head>', `${tag}</head>`) }, page);
+    for (const tag of [
+      '<script src="https://cdn.example/x.js"></script>',
+      "<script type=module src='//cdn.example/x.mjs'></script>",
+      '<link rel="stylesheet" href="http://cdn.example/x.css" />',
+      '<link rel="preload" as="script"\n href=https://cdn.example/x.js>',
+    ]) {
+      expect(withTag(tag)).toEqual(['external-code']);
+    }
+    for (const tag of [
+      '<!-- <script src="https://cdn.example/x.js"></script> -->',
+      '<link rel="canonical" href="https://example.com/" />',
+      '<link rel="icon" href="./icon.svg" />',
+    ]) {
+      expect(withTag(tag)).toEqual([]);
+    }
+  });
+
   it('rejects a layer reaching a layer it may not depend on, by any import form', () => {
     const forms = [
       `import { load } from '../infrastructure/api.mjs';\nexport const x = load;\n`,

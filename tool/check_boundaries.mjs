@@ -32,6 +32,21 @@ const FORBIDDEN_MANIFESTS = new Set([
   'node_modules',
 ]);
 
+// Module imports are checked in the JavaScript itself. A page can also load code or styles by tag.
+function checkNoExternalCode(file, html, violations) {
+  const markup = html.replace(/<!--[\s\S]*?-->/g, '');
+  for (const [tag] of markup.matchAll(/<(?:script|link)\b[^>]*>/gi)) {
+    if (/\brel\s*=\s*["']?canonical\b/i.test(tag)) continue;
+    if (/\b(?:src|href)\s*=\s*["']?\s*(?:https?:)?\/\//i.test(tag)) {
+      violations.push({
+        file,
+        rule: 'external-code',
+        message: `${tag} loads code or styles from another site. Keep every dependency in this repository.`,
+      });
+    }
+  }
+}
+
 function checkNoPackageManifests(root, violations) {
   const walk = (dir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
@@ -48,6 +63,7 @@ function checkNoPackageManifests(root, violations) {
         });
         continue;
       }
+      if (entry.isFile() && entry.name.endsWith('.html')) checkNoExternalCode(rel, readFileSync(full, 'utf8'), violations);
       if (entry.isDirectory() && !entry.isSymbolicLink()) walk(full);
     }
   };
