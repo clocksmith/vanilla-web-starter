@@ -1,7 +1,66 @@
-# Why plain DOM, and how it compares with React
+# Why plain DOM, and when to choose React or Flutter
 
-The [README](../README.md) shows the headline numbers. This page has the full reasoning, every
-measure, and the limits.
+The [README](../README.md) shows the headline numbers. This page separates current architecture
+from historical measurements, and explains the costs and benefits of each approach.
+
+## Architecture, before the benchmark
+
+The three starters solve the same application problem: reusable UI and domain packages, an
+example task application, replaceable auth, persistence and transport adapters, and recovery
+across session changes. The demo accounts are not production authentication. Choosing vanilla
+does not mean foregoing these contracts; it changes how the application is expressed, checked
+and delivered.
+
+| Concern | Vanilla Web | React starter | Flutter starter |
+| --- | --- | --- | --- |
+| Application source | Plain JavaScript ES modules, HTML and CSS | TypeScript, JSX, React 19 | Dart and Flutter widgets |
+| Development and delivery | Serve the authored modules; no installation or compilation | npm workspace, TypeScript build, Vite and React Compiler for the web app | Flutter SDK, package resolution, platform-specific compilation |
+| UI updates | Explicit selectors, direct DOM identity, scoped cleanup | React reconciliation, hooks and component lifetimes | Widget rebuilds and framework-managed elements; Riverpod in the example |
+| Static typing | Optional declaration mirror; syntax, boundary and behavior checks | Strict TypeScript checks parameters, return values and consumer contracts before execution | Dart types and analyzer checks |
+| Platform | Browser Web APIs | Browser and npm/React ecosystem | Native Android/iOS and web from one app model |
+
+Companion-source references (pinned independently of the benchmark):
+[React e9d9df20](https://github.com/clocksmith/react-starter/tree/e9d9df20fdd5befaf8a5e1dcb30f75c261c31a74)
+and [Flutter 7a693dde](https://github.com/clocksmith/flutter-starter/tree/7a693dde2c83cca7db6e168c74b97cb1c804774e).
+React's `example/package.json`, `example/vite.config.ts`, and `tsconfig.base.json` establish
+the React 19 dependency, compiler integration and strict type checking. Flutter's
+`pubspec.yaml`, `example/pubspec.yaml` and `README.md` establish SDK, workspace, Riverpod
+composition and device targets. These are source observations, not performance measurements.
+
+The important distinction is the number of transformations and authorities an engineer (or
+agent) has to understand to change a running app. In vanilla the module graph is the browser's
+module graph. That removes dependency resolution, generated JavaScript and a framework's
+rendering abstraction from the normal edit/reload loop. Static files can be deployed on any
+compatible HTTP server, and a DOM control is usable without mounting another framework.
+React's extra layers buy a mature component model, a compiler and static guarantees; Flutter's
+buy a cross-platform UI model and native delivery. Neither is gratuitous on a product that
+needs those capabilities.
+
+Plain JavaScript alone does not make a codebase disciplined. This starter enforces 12
+ownership layers from [tool/architecture.json](../tool/architecture.json). Domain code cannot
+reach the browser or presentation, screen composition cannot create DOM nodes directly,
+and shared packages expose public entry modules. The boundary checker rejects unresolved
+and external imports, cross-feature imports, private module access and dependency cycles.
+The syntax checker rejects TypeScript and JSX in runtime/tool source roots. The declaration
+checker compares exported value names, not parameter or return types. The full gate also
+executes real Chromium browser tests, including smoke journeys. Architecture and behavior
+tests are thus an explicit part of the alternative, not a promise that direct DOM is
+inherently safer.
+
+Current implementation size (physical lines in direct `.mjs` files under each package's
+`src/` directory, including blank lines and comments; excluding CSS, examples,
+declarations, documentation, tests and tools):
+
+| Package | Modules | Lines |
+| --- | ---: | ---: |
+| core | 6 | 523 |
+| dom | 4 | 886 |
+| ui | 12 | 1,096 |
+| Total | 22 | 2,505 |
+
+The repository's comparison test verifies this inventory and the architecture counts; the
+boundary checker rejects package manifests and installed dependencies. These are current local source
+facts, not the size of an app or of React or Flutter.
 
 ## Why plain DOM when a coding agent writes the code
 
@@ -18,9 +77,9 @@ reasons below. Each one says how far it is backed.
   component renders again, when an effect runs and what a closure captured follow rules that are
   not in the file being edited. The bet is that an agent makes fewer mistakes when those rules are
   on the page. _Not shown: both starters passed every hidden check in the comparison below._
-- **The whole runtime fits in one read.** `packages/dom/src` is 886 lines, and the three packages
-  together are about 2,500 lines of source. An agent can read the implementation in place of recalling an API
-  from training. _True of this repo._
+- **A small runtime can be inspected directly.** The source inventory above is small enough
+  to make reading implementation a practical alternative to recalling an API from training.
+  _The size is verified; reading speed and comprehension are not measured._
 - **Nothing to install and nothing to drift.** No dependency can change under the app, and none
   can differ from the version a model learned. _True of this repo._
 - **Checks run in a real browser.** The DOM, control and example tests drive headless Chromium,
@@ -29,15 +88,20 @@ reasons below. Each one says how far it is backed.
   output tokens than it did with React. _Measured on one app, four runs each._
 - **Less code ships.** _Measured on one app: 65.7 KB less gzipped JavaScript._
 
-The case against is real. Every model has seen far more React than it has seen `el()` and
-`scope.bind`, so an agent has to learn this starter from the repository. React also has
-far more ready-made component libraries, and frameworks with server rendering built in. Here
-those are built or brought.
+The case against is real. React is a familiar target for developers and coding agents:
+there are established component libraries, framework conventions, npm interoperability and
+server-rendering ecosystems. Strict TypeScript catches incompatible parameter and return
+types, missing fields and many invalid state combinations without exercising them first.
+Our optional declaration mirror does not prove the JavaScript implementation matches its
+signatures. Browser tests and runtime assertions cover behavior, but cannot replace that
+static coverage. React's compiler can also reduce routine manual memoization; vanilla
+requires developers to decide how values and DOM updates are bound. We have not measured
+the effect of familiarity, typing or onboarding on teams.
 
 ## How it compares with React
 
-One controlled comparison was run with the
-[React starter](https://github.com/clocksmith/react-starter), which uses React Compiler. The task:
+One controlled comparison was run with historical starter revisions: vanilla `b4ec520b`
+and React `a93843f2`, which uses React Compiler. The task:
 build a shared panel editor, then make two requested changes. At each step, a fresh
 Claude Sonnet 5.5 agent picked up the submitted code without seeing the previous agent’s
 conversation. Hidden automated tests decided whether a run could move on: 66 checks after the
@@ -110,8 +174,12 @@ Hold these against the result:
   TypeScript and Vite version this starter replaced finished 1 of 3. Three runs cannot separate
   the starters.
 
-Choose React when you need its component libraries, server rendering or a framework built on it,
-or when the app shares code with React Native.
+Choose vanilla when native browser APIs meet the product's requirements and inspectable,
+dependency-free delivery is a priority. Choose React when you need its component libraries,
+strict checked application contracts, server rendering or a framework built on it, or when the
+app shares code with React Native. Choose Flutter when a native Android/iOS application and a
+shared platform UI are genuine requirements. Flutter was not an arm in this benchmark, so
+there is no measured comparison with it.
 
 [Method and the thresholds set before the run](https://github.com/clocksmith/gamma/blob/3d2f628a8a3f5b03d7c373d5c538bdc12e09bbf5/projects/ui_default_bench/stage2/RESULT.md) ·
 [every run’s numbers](https://github.com/clocksmith/gamma/blob/2703df060206841d786820cbe613f3403002241f/projects/ui_default_bench/stage2/RUN-STATS.md)

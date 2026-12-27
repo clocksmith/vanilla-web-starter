@@ -3,16 +3,55 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 
 const root = new URL('../../', import.meta.url);
-const lines = (name) => readdirSync(new URL(`packages/${name}/src/`, root))
-  .filter((file) => file.endsWith('.mjs'))
-  .reduce((sum, file) => sum + readFileSync(new URL(`packages/${name}/src/${file}`, root), 'utf8').split('\n').length - 1, 0);
+const text = readFileSync(new URL('docs/comparison.md', root), 'utf8');
+const read = (file) => readFileSync(new URL(file, root), 'utf8');
+const number = (value) => Number(value.replaceAll(',', ''));
+const policy = JSON.parse(read('tool/architecture.json'));
 
-test('docs/comparison.md states the real size of the runtime', () => {
-  const text = readFileSync(new URL('docs/comparison.md', root), 'utf8').replace(/\s+/g, ' ');
-  const claim = text.match(/`packages\/dom\/src` is ([\d,]+) lines, and the three packages together are about ([\d,]+) lines/);
-  assert.ok(claim, 'the size sentence changed: update this test');
-  const [dom, total] = claim.slice(1).map((number) => Number(number.replaceAll(',', '')));
-  assert.equal(dom, lines('dom'));
-  const actual = lines('core') + lines('dom') + lines('ui');
-  assert.ok(Math.abs(total - actual) <= 50, `the text says about ${total}; the source has ${actual}`);
+test('comparison inventory equals the current package source, not docs or checks', () => {
+  const total = [0, 0];
+  for (const name of ['core', 'dom', 'ui']) {
+    const directory = new URL(`packages/${name}/src/`, root);
+    const files = readdirSync(directory, { withFileTypes: true })
+      .filter((file) => file.isFile() && file.name.endsWith('.mjs'));
+    const lines = files.reduce((sum, file) => {
+      const source = readFileSync(new URL(file.name, directory), 'utf8');
+      return sum + (source ? source.split('\n').length - Number(source.endsWith('\n')) : 0);
+    }, 0);
+    const actual = [files.length, lines];
+    const claim = text.match(new RegExp(`^\\| ${name} \\| ([\\d,]+) \\| ([\\d,]+) \\|$`, 'm'));
+    assert.ok(claim, `missing comparison inventory row: ${name}`);
+    assert.deepEqual(claim.slice(1).map(number), actual, name);
+    total[0] += actual[0];
+    total[1] += actual[1];
+  }
+  const claim = text.match(/^\| Total \| ([\d,]+) \| ([\d,]+) \|$/m);
+  assert.ok(claim, 'missing comparison inventory total');
+  assert.deepEqual(claim.slice(1).map(number), total);
+});
+
+test('comparison architecture claims match the actively checked policy', () => {
+  const claim = text.match(/enforces (\d+)\s+ownership layers/);
+  assert.ok(claim, 'missing ownership layer count');
+  assert.equal(Number(claim[1]), Object.keys(policy.layers).length);
+  assert.deepEqual(policy.layers.domain.dependsOn, ['core', 'domain']);
+  assert.equal(Boolean(policy.layers.domain.platform), false);
+  assert.equal(Boolean(policy.layers.presentation.markup), false);
+  assert.ok(Object.values(policy.layers).every((layer) => layer.packages.length === 0));
+  assert.ok(['core', 'dom', 'ui'].every((name) =>
+    policy.publicEntries[`packages/${name}`].includes(`packages/${name}/src/index.mjs`)));
+  const gate = read('tool/check.sh');
+  for (const check of ['check_syntax.mjs', 'check_boundaries.mjs', 'check_types.mjs', 'test_browser.mjs', 'smoke_browser.mjs']) {
+    assert.ok(gate.includes(check), `comparison claims a gate that is absent: ${check}`);
+  }
+});
+
+test('comparison pins external evidence and labels the historical benchmark', () => {
+  for (const repository of ['react-starter', 'flutter-starter']) {
+    assert.match(text, new RegExp(`github\\.com/clocksmith/${repository}/tree/[0-9a-f]{40}`));
+  }
+  assert.match(text, /historical starter revisions/);
+  assert.match(text, /vanilla `b4ec520b`/);
+  assert.match(text, /React `a93843f2`/);
+  assert.match(text, /Flutter was not an arm/);
 });

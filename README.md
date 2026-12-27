@@ -4,6 +4,10 @@ A production application template in plain JavaScript: zero dependencies, no ins
 Real DOM updates, explicit lifetimes, accessible controls, and replaceable application adapters.
 
 The bet: plain DOM is a better target than React for code that a coding agent writes.
+The source is the running application: no framework dependency, generated JavaScript,
+or compilation step between an edit and the browser. Explicit lifetimes and checked
+ownership boundaries provide structure without requiring a framework. [Compare the three
+starters, their tradeoffs and the evidence](docs/comparison.md).
 
 ## Run a real application template
 
@@ -94,10 +98,11 @@ and teardown.
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | It manages updates and cleanup, so nothing leaks | Neither app gained a DOM node or listener over the timing run. Here a `Scope` does it.                                                                        |
 | React manages UI scheduling                      | Typing delay was the same. The bundled vanilla app was ready 56 ms sooner; the unbundled pilot was 51 ms sooner.                                              |
-| The team and the models already know it          | They know the web platform too: this is standard Web APIs, documented on MDN. Agents new to this starter passed every hidden check and wrote 24% fewer lines. |
+| Familiarity and npm interoperability            | React has an established ecosystem and onboarding path. Vanilla uses standard Web APIs, documented on MDN, but developers must learn its local Scope and binding rules. |
+| Static types before execution                   | React's strict TypeScript checks parameter and return contracts. Vanilla's optional mirror checks exported names only; it does not verify implementation types. |
 | Components keep code organized                   | Controls here are plain functions returning `{ element, update }`.                                                                                            |
-| Component libraries                              | `packages/ui` is one: accessible controls with in-place updates. Anything that returns a DOM element works with it.                                           |
-| Server rendering                                 | Any server can send the HTML, and there is no hydration step to match. This starter leaves that to the server.                                                |
+| Component libraries                              | React has a much larger component ecosystem. Vanilla includes accessible controls with in-place updates and can consume compatible DOM elements directly.       |
+| Server rendering                                 | React frameworks supply server-rendering and hydration integrations. This starter leaves server rendering to the application.                                 |
 | A hiring pool                                    | It is JavaScript and the DOM. Web platform APIs are portable skills; learn the explicit lifetime rules.                                                       |
 
 [The full reasoning, every measure and the limits](docs/comparison.md). React and vanilla tied on
