@@ -3,7 +3,14 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 
 const root = new URL('../../', import.meta.url);
-const text = readFileSync(new URL('docs/comparison.md', root), 'utf8');
+const records = readFileSync(new URL('docs/comparison.doc.jsonl', root), 'utf8')
+  .trimEnd().split('\n').map((line) => JSON.parse(line));
+const text = records.map((record) => record.text ?? record.value ?? '').join('\n');
+const inventory = (name) => {
+  const rows = records.filter((row) => row.type === 'row' && row.cells[0].trim() === name);
+  assert.equal(rows.length, 1, 'expected a single inventory row for ' + name);
+  return rows[0].cells.slice(1).map((cell) => number(cell.trim()));
+};
 const read = (file) => readFileSync(new URL(file, root), 'utf8');
 const number = (value) => Number(value.replaceAll(',', ''));
 const policy = JSON.parse(read('tool/architecture.json'));
@@ -19,15 +26,11 @@ test('comparison inventory equals the current package source, not docs or checks
       return sum + (source ? source.split('\n').length - Number(source.endsWith('\n')) : 0);
     }, 0);
     const actual = [files.length, lines];
-    const claim = text.match(new RegExp(`^\\| ${name} \\| ([\\d,]+) \\| ([\\d,]+) \\|$`, 'm'));
-    assert.ok(claim, `missing comparison inventory row: ${name}`);
-    assert.deepEqual(claim.slice(1).map(number), actual, name);
+    assert.deepEqual(inventory(name), actual, name);
     total[0] += actual[0];
     total[1] += actual[1];
   }
-  const claim = text.match(/^\| Total \| ([\d,]+) \| ([\d,]+) \|$/m);
-  assert.ok(claim, 'missing comparison inventory total');
-  assert.deepEqual(claim.slice(1).map(number), total);
+  assert.deepEqual(inventory('Total'), total);
 });
 
 test('comparison architecture claims match the actively checked policy', () => {

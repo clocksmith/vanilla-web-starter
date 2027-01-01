@@ -7,8 +7,8 @@ lifecycle boundaries strict and free of external dependencies, JSX, virtual DOM,
 
 ## Architecture
 
-- Follow the ownership and lifecycle rules in the [architecture contract](docs/architecture.md)
-  and the DOM runtime inventory in the [guide](docs/guide.md#repository-map).
+- Follow the ownership and lifecycle rules in the [architecture contract](docs/architecture.doc.jsonl)
+  and the DOM runtime inventory in the [guide](docs/guide.doc.jsonl).
 - `packages/core/src/` is plain ES modules: session lifecycle, failures, diagnostics, a store,
   load-then-follow and undo history.
 - `packages/dom/src/` is the zero-dependency imperative DOM and cleanup-scope runtime.
@@ -23,7 +23,7 @@ The task example shows the patterns. To start a different app, replace `example/
 and `example/src/app`, keep `example/src/main.mjs` mounting one root, and replace
 `example/test/smoke.mjs` with the new app's steps. Keep the production-template auth, persistence, transport and recovery contracts included.
 An app without accounts uses guest mode and still retains the revocable lifetime.
-See [plugin contract](docs/guide.md#production-plugin-contract); demo identities/storage are not production security.
+See [plugin contract](docs/guide.doc.jsonl); demo identities/storage are not production security.
 
 Where code goes:
 
@@ -86,7 +86,7 @@ From state to DOM:
 
 ## Validation
 
-- `tool/architecture.json` defines checked ownership; `docs/architecture.md` owns the component
+- `tool/architecture.json` defines checked ownership; `docs/architecture.doc.jsonl` owns the component
   map and lifecycle rules.
 - Run `bash tool/check.sh --quick` while iterating (`check_syntax.mjs`, `check_boundaries.mjs`,
   `check_types.mjs` and the `node --test` suites), and `bash tool/check.sh` for the full gate including `tool/test_browser.mjs`,

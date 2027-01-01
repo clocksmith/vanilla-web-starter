@@ -1,0 +1,173 @@
+{"type":"document","version":1,"sha256":"83c8fea37f40f3b1b154068bcd710b4c9085e44065f8d7638fb9e4310a4a9dbc","eol":"\n"}
+{"type":"heading","level":1,"space":" ","title":"Guide"}
+{"type":"break"}
+{"type":"text","text":"How to run the [Vanilla Web starter](../README.md), what is in it, and how to use it from another"}
+{"type":"text","text":"app. The README covers what it is, why, and how it compares with React."}
+{"type":"break"}
+{"type":"heading","level":2,"space":" ","title":"Run and verify"}
+{"type":"break"}
+{"type":"startCode","indent":"","marker":"```","language":"sh"}
+{"type":"code","text":"node tool/serve.mjs          # serve the counter and task app over HTTP"}
+{"type":"code","text":"bash tool/check.sh           # full gate: syntax, boundaries, declarations, Node tests, Chromium tests and smokes"}
+{"type":"code","text":"bash tool/check.sh --quick   # syntax, boundaries, declarations, and Node tests (no browser launch)"}
+{"type":"endCode","marker":"```"}
+{"type":"break"}
+{"type":"text","text":"Node 22 runs the verification tools. The development server includes an optional loopback-only synthetic task API. Browsers load `.mjs` files directly over HTTP, with no"}
+{"type":"text","text":"dependency installation, build step, or TypeScript compiler required. [Optional declarations](../types/README.md)"}
+{"type":"text","text":"are for consumers; the verification gate checks their export names without a TypeScript compiler."}
+{"type":"text","text":"[Starter CI](https://github.com/clocksmith/vanilla-web-starter/actions/workflows/check.yml) runs"}
+{"type":"text","text":"headless Chromium. Firefox and Safari are not covered by that gate."}
+{"type":"break"}
+{"type":"text","text":"The earlier strict TypeScript + Vite comparison baseline remains in git history at `982b2cef`."}
+{"type":"break"}
+{"type":"text","text":"With `node tool/serve.mjs` running in your clone, open `http://127.0.0.1:4173/example/counter/`"}
+{"type":"text","text":"for the counter or `http://127.0.0.1:4173/example/` for the task app. In the counter, clicking the button changes just"}
+{"type":"text","text":"the number. In the task app, switching accounts clears the old account’s drafts and stops its"}
+{"type":"text","text":"updates; committed sample data survives a reload by default. Both show the same pattern: decide what changes and when it should stop."}
+{"type":"break"}
+{"type":"heading","level":2,"space":" ","title":"Production plugin contract"}
+{"type":"break"}
+{"type":"text","text":"The task app is a full reference journey, not a skeleton that deletes difficult features. Each"}
+{"type":"text","text":"adapter can be selected at one composition point, `createTemplateServices` in"}
+{"type":"text","text":"[`example/src/app/StarterRoot.mjs`](../example/src/app/StarterRoot.mjs). No runtime or build"}
+{"type":"text","text":"dependency is added by these interfaces."}
+{"type":"break"}
+{"type":"columns","cells":[" Concern        "," Contract                                                                                                                                                                                                    "," Reference implementation                                                                         "]}
+{"type":"alignment","cells":[" -------------- "," ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- "," ------------------------------------------------------------------------------------------------ "]}
+{"type":"row","cells":[" Authentication "," `auth(coordinator) -> { choices, activate, signOut?, start? }`; choices contain `{id,label}`. Verify identity with the provider before calling the coordinator; revoke old identity and sessions on switch. "," `createDemoAuth` (A/B) or `createGuestAuth` (no sign-in).                                        "]}
+{"type":"row","cells":[" Persistence    "," `load(identity)` returns an account snapshot or null; `save(identity,snapshot)` commits tasks and idempotency receipts together.                                                                            "," `createBrowserPersistence`, `createMemoryPersistence`; no tokens or credentials.                 "]}
+{"type":"row","cells":[" Transport      "," `forSession(session)` (or local `forAccount(identity)`) supplies async `list()`, `read(id)`, `complete(id,{note,etag,operationId})`.                                                                        "," Direct `MemoryTaskServer` and `createHttpTaskTransport`.                                         "]}
+{"type":"row","cells":[" Recovery       "," `recovery({session,api,newOperationId,diagnostics})` returns a repository implementing the feature's session-scoped commands, snapshots, watch and close.                                                   "," `SessionTaskRepository` with optimistic state, stale-response rejection and identical-key retry. "]}
+{"type":"break"}
+{"type":"text","text":"The default entry in [`example/src/main.mjs`](../example/src/main.mjs) explicitly selects these"}
+{"type":"text","text":"development adapters. With `node tool/serve.mjs`:"}
+{"type":"break"}
+{"type":"item","indent":"","marker":"-","space":" ","text":"`/example/`: local A/B identities, browser-persisted sample tasks and receipts. Reload preserves committed tasks."}
+{"type":"item","indent":"","marker":"-","space":" ","text":"`/example/?persistence=memory`: disposable state for repeatable tests or denied browser storage."}
+{"type":"item","indent":"","marker":"-","space":" ","text":"`/example/?auth=guest`: automatically enters one guest lifetime with no sign-in controls."}
+{"type":"item","indent":"","marker":"-","space":" ","text":"`/example/?transport=http`: performs real requests against the included loopback API, whose"}
+{"type":"text","text":"  synthetic data persists until that development server stops. Combine query options as needed."}
+{"type":"text","text":"  Browser persistence does not reach a remote transport; that server owns its database."}
+{"type":"break"}
+{"type":"text","text":"The browser storage plugin is deliberately demo-only. Data is scoped by account and tenant key,"}
+{"type":"text","text":"not encrypted or access-controlled; script and developer tools on the same origin can read it."}
+{"type":"text","text":"It stores **sample task records and idempotency receipts only**. It is not a concurrent-write"}
+{"type":"text","text":"database. Never store passwords, session tokens or sensitive customer data there. Malformed"}
+{"type":"text","text":"records fail rather than being silently overwritten. Clear the named sample storage or use memory"}
+{"type":"text","text":"mode to reset development data."}
+{"type":"text","text":"Persistence plugins own their loaded snapshots. The demonstration server publishes a replacement"}
+{"type":"text","text":"snapshot with tasks and receipts together, and leaves the loaded record unchanged if save fails."}
+{"type":"break"}
+{"type":"heading","level":3,"space":" ","title":"Connect a real backend"}
+{"type":"break"}
+{"type":"text","text":"Replace the auth factory with your provider-specific adapter (server-authorized identity,"}
+{"type":"text","text":"session-cookie revocation and stale-response handling). Replace transport with"}
+{"type":"text","text":"`createHttpTaskTransport({ baseUrl: '/api/tasks' })`. Production transport uses same-origin"}
+{"type":"text","text":"credentials, rejects redirects, validates response shapes and aborts pending fetches when its"}
+{"type":"text","text":"session closes. List/detail reads also take an optional AbortSignal: a newer request for the"}
+{"type":"text","text":"same list or task aborts the old one. Repository generation checks still discard stale replies"}
+{"type":"text","text":"from plugins that ignore the signal. Superseding reads never abort a completion or retry."}
+{"type":"text","text":"Every HTTP request (including the response body) has one 15-second deadline; tune"}
+{"type":"text","text":"`timeoutMs` at composition when needed. A timeout is unavailable/uncertain, not proof the server"}
+{"type":"text","text":"rejected a write. Retry the original idempotency key, version token and note. It sends **no"}
+{"type":"text","text":"caller-selected identity header**."}
+{"type":"break"}
+{"type":"columns","cells":[" Request                                                                                                        "," Response                                                                             "]}
+{"type":"alignment","cells":[" -------------------------------------------------------------------------------------------------------------- "," ------------------------------------------------------------------------------------ "]}
+{"type":"row","cells":[" `GET /api/tasks`                                                                                               "," JSON array of task records                                                           "]}
+{"type":"row","cells":[" `GET /api/tasks/:id`                                                                                           "," JSON task record                                                                     "]}
+{"type":"row","cells":[" `POST /api/tasks/:id/complete` with JSON `{note}`, `If-Match` version token and `Idempotency-Key` operation ID "," JSON completed task record, with greater revision and changed nonempty version token "]}
+{"type":"break"}
+{"type":"text","text":"A task has `id`, `title`, nonnegative integer `revision`, `versionToken`, boolean `completed`"}
+{"type":"text","text":"and string `note`. Status 401/403 means authentication/authorization failure; 409/412 conflict;"}
+{"type":"text","text":"400/404/422 validation; 408/429/5xx unavailable/uncertain. A same-operation retry must not commit"}
+{"type":"text","text":"twice. Server authorization, transactional idempotency, CSRF protection, rate limits, database"}
+{"type":"text","text":"migrations, credential refresh, retention and secure logging are deployment responsibilities."}
+{"type":"text","text":"Do not deploy the demonstration API as authentication or persistence. It accepts synthetic"}
+{"type":"text","text":"identities only, on loopback, and is a development fixture for the actual wire contract."}
+{"type":"break"}
+{"type":"text","text":"Recovery preserves retry state within a live session. A reload reads committed state from the"}
+{"type":"text","text":"selected persistence provider; unsent drafts and unresolved pending operations are not persisted"}
+{"type":"text","text":"by the client. If a product requires durable offline commands or cross-device synchronization,"}
+{"type":"text","text":"implement that in its recovery/persistence adapter and test it explicitly."}
+{"type":"break"}
+{"type":"heading","level":2,"space":" ","title":"Repository map"}
+{"type":"break"}
+{"type":"columns","cells":[" Location        "," Owns                                                                                                                                      "]}
+{"type":"alignment","cells":[" --------------- "," ----------------------------------------------------------------------------------------------------------------------------------------- "]}
+{"type":"row","cells":[" `packages/core` "," Framework-free session lifecycle, revocable session handles, typed failures, safe diagnostics                                             "]}
+{"type":"row","cells":[" `packages/dom`  "," Imperative DOM builders (`el`, `svg`, `createSlot`, `fragment`), `setChildren`, `keyedList`, `Scope`, `signals`                           "]}
+{"type":"row","cells":[" `packages/ui`   "," Theme tokens, layout, accessible controls, loading/error surfaces, and in-place `.update()` handles                                       "]}
+{"type":"row","cells":[" `example`       "," Runnable task template, replaceable plugins, and a DOM counter                                                                            "]}
+{"type":"row","cells":[" `tool`          "," Static dev server, optional loopback task API, syntax checks, zero-dep boundary checks, Node & real-Chrome test suites, CDP browser smoke "]}
+{"type":"break"}
+{"type":"heading","level":2,"space":" ","title":"How updates work"}
+{"type":"break"}
+{"type":"text","text":"The [architecture guide](architecture.md#how-views-update-and-clean-up) shows how to update"}
+{"type":"text","text":"one part of a view, keep a row as it moves, and stop updates when a view is removed."}
+{"type":"break"}
+{"type":"heading","level":2,"space":" ","title":"Controls"}
+{"type":"break"}
+{"type":"text","text":"`packages/ui` ships the controls apps keep needing, each `createX(props) -> { element, update }`:"}
+{"type":"text","text":"`createTextField`, `createComposer`, `createToggleGroup`, `createStatus`, `createSelectableList`,"}
+{"type":"text","text":"`createLog` (with `followBottom`), `createGrid`, `createSplitLayout`, plus buttons, notices and"}
+{"type":"text","text":"`createAsyncContent`. `isPrimaryModifier(event)` and `isComposingKey(event)` answer the two keyboard"}
+{"type":"text","text":"questions every shortcut handler asks. A control only one app needs goes in `example/src/controls/`"}
+{"type":"text","text":"with its own stylesheet, not in `packages/ui`."}
+{"type":"break"}
+{"type":"heading","level":2,"space":" ","title":"Consume from another app"}
+{"type":"break"}
+{"type":"text","text":"An app that keeps its own copy of the DOM runtime takes updates with `tool/vendor_dom.mjs` instead"}
+{"type":"text","text":"of editing the copy. From the app's root, with this starter checked out next to it:"}
+{"type":"break"}
+{"type":"startCode","indent":"","marker":"```","language":"sh"}
+{"type":"code","text":"node ../vanilla-web-starter/tool/vendor_dom.mjs --write --into src/vendor/dom --script scripts/vendor-dom.mjs"}
+{"type":"code","text":"node scripts/vendor-dom.mjs --check --into src/vendor/dom   # in the app's CI; needs no starter checkout"}
+{"type":"endCode","marker":"```"}
+{"type":"break"}
+{"type":"text","text":"`--write` copies the committed `packages/dom/src/*.mjs` and `types/dom/*.d.mts` at the starter's"}
+{"type":"text","text":"HEAD, records the commit and each file's SHA-256 in `UPSTREAM.json`, and copies the script itself."}
+{"type":"text","text":"`--check` fails on any edited, missing or extra file, or an edited script copy. Include the repository's [MIT notice](../LICENSE) when distributing these copies."}
+{"type":"break"}
+{"type":"text","text":"Link `packages/ui/styles.css` in HTML and import the public `.mjs` entrypoints directly:"}
+{"type":"break"}
+{"type":"startCode","indent":"","marker":"```","language":"html"}
+{"type":"code","text":"<link rel=\"stylesheet\" href=\"./packages/ui/styles.css\" />"}
+{"type":"code","text":"<div id=\"root\"></div>"}
+{"type":"endCode","marker":"```"}
+{"type":"break"}
+{"type":"startCode","indent":"","marker":"```","language":"js"}
+{"type":"code","text":"import { SessionCoordinator } from './packages/core/src/index.mjs';"}
+{"type":"code","text":"import { mount } from './packages/dom/src/index.mjs';"}
+{"type":"code","text":"import { ActionButton, createNoticeHost, PageSurface, UiTheme } from './packages/ui/src/index.mjs';"}
+{"type":"code","text":""}
+{"type":"code","text":"const coordinator = new SessionCoordinator();"}
+{"type":"code","text":"mount(document.getElementById('root'), (scope) => {"}
+{"type":"code","text":"  const { element } = createNoticeHost(scope, {"}
+{"type":"code","text":"    children: PageSurface({"}
+{"type":"code","text":"      title: 'App',"}
+{"type":"code","text":"      children: ActionButton({"}
+{"type":"code","text":"        label: 'Sign in',"}
+{"type":"code","text":"        pendingLabel: 'Switching',"}
+{"type":"code","text":"        onPress: () => void coordinator.activate({ accountId: 'A' }),"}
+{"type":"code","text":"      }),"}
+{"type":"code","text":"    }),"}
+{"type":"code","text":"  });"}
+{"type":"code","text":"  return UiTheme({ seedColor: '#315b54', children: element });"}
+{"type":"code","text":"});"}
+{"type":"endCode","marker":"```"}
+{"type":"break"}
+{"type":"heading","level":2,"space":" ","title":"Influences"}
+{"type":"break"}
+{"type":"text","text":"Greg Marshall's [`marshallworks/ultimate-web`](https://github.com/marshallworks/ultimate-web) (`ignore.js` / `rounded.js`) and [`marshallworks/7GUIs`](https://github.com/marshallworks/7GUIs) demonstrated that returning real `HTMLElement` nodes directly without a build step or virtual DOM covers standard GUI tasks cleanly. `vanilla-web-starter` builds on that zero-dependency, zero-build premise for multi-step stateful apps by adding explicit LIFO cleanup scopes, keyed in-place updates, accessible controls, and session/request isolation."}
+{"type":"break"}
+{"type":"text","text":"See [the architecture contract](architecture.md) for ownership and lifecycle rules."}
+{"type":"break"}
+{"type":"heading","level":2,"space":" ","title":"Related work"}
+{"type":"break"}
+{"type":"item","indent":"","marker":"-","space":" ","text":"[Lit](https://lit.dev/docs/components/rendering/) updates real DOM from reactive templates, with"}
+{"type":"text","text":"  no virtual DOM. [A build step is optional](https://lit.dev/docs/tools/requirements/), and its"}
+{"type":"text","text":"  [starter kits](https://lit.dev/docs/tools/starter-kits/) are useful points of comparison. This"}
+{"type":"text","text":"  starter uses explicit bindings and mutation handles instead of a template renderer."}
+{"type":"item","indent":"","marker":"-","space":" ","text":"[Blink.new's HTML/CSS/JS starter](https://blink.new/p/simple-html-js-css-web-app-starter-8e7hn54m)"}
+{"type":"text","text":"  is a comparable scaffold for plain web technologies, not an influence on this runtime."}

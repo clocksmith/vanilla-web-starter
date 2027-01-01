@@ -23,26 +23,29 @@ test('no text file contains an emoji (AGENTS.md)', { skip: !existsSync(join(root
   assert.deepEqual(files.filter((file) => isText(read(file)) && EMOJI.test(read(file))), []);
 });
 
-/** What docs/architecture.md says each layer may import, and which `dom` symbols it may name. */
+/** What docs/architecture.doc.jsonl says each layer may import, and which `dom` symbols it may name. */
 export function documentedLayers(text, names) {
   const rows = new Map();
   for (const line of text.split('\n')) {
-    const cells = line.split('|').map((cell) => cell.trim());
-    if (cells.length !== 5 || !names.includes(cells[1])) continue;
-    const imports = cells[2] === 'everything' ? names : cells[2].split(', ');
-    rows.set(cells[1], {
+    if (!line) continue;
+    const record = JSON.parse(line);
+    if (record.type !== 'row' || record.cells.length !== 3) continue;
+    const [name, dependencies, allowed] = record.cells.map((cell) => cell.trim());
+    if (!names.includes(name)) continue;
+    const imports = dependencies === 'everything' ? names : dependencies.split(', ');
+    rows.set(name, {
       imports: [...imports].sort(),
-      symbols: [...cells[3].matchAll(/`(\w+)`/g)].map((match) => match[1]).sort(),
-      anySymbol: /^any `dom` symbol/.test(cells[3]),
+      symbols: [...allowed.matchAll(/`(\w+)`/g)].map((match) => match[1]).sort(),
+      anySymbol: /^any `dom` symbol/.test(allowed),
     });
   }
   return rows;
 }
 
-test('the layer table in docs/architecture.md matches tool/architecture.json', () => {
+test('the layer table in docs/architecture.doc.jsonl matches tool/architecture.json', () => {
   const { layers } = JSON.parse(read('tool/architecture.json'));
   const names = Object.keys(layers);
-  const rows = documentedLayers(read('docs/architecture.md'), names);
+  const rows = documentedLayers(read('docs/architecture.doc.jsonl'), names);
   assert.deepEqual([...rows.keys()].sort(), [...names].sort());
   for (const [name, layer] of Object.entries(layers)) {
     const row = rows.get(name);

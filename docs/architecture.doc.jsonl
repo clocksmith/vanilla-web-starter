@@ -1,0 +1,118 @@
+{"type":"document","version":1,"sha256":"b7c38e7a5db97f148b208513b005b0007433533bab735a160d83ed083b426def","eol":"\n"}
+{"type":"heading","level":1,"space":" ","title":"Architecture contract"}
+{"type":"break"}
+{"type":"text","text":"**Status:** Canonical ownership, imperative DOM runtime, and lifecycle contract for"}
+{"type":"text","text":"`vanilla-web-starter`. Zero dependencies, zero `package.json`, zero build step, no TypeScript compiler,"}
+{"type":"text","text":"no JSX, no virtual DOM, and no hooks."}
+{"type":"break"}
+{"type":"heading","level":2,"space":" ","title":"Enforced ownership"}
+{"type":"break"}
+{"type":"text","text":"The current example does not use the reserved Application or Services layers. The boundary"}
+{"type":"text","text":"checker already defines their import rules for apps that add them later."}
+{"type":"break"}
+{"type":"columns","cells":[" Boundary               "," Path                                                              "," Allowed responsibility                                                        "]}
+{"type":"alignment","cells":[" ---------------------- "," ----------------------------------------------------------------- "," ----------------------------------------------------------------------------- "]}
+{"type":"row","cells":[" Core utilities         "," `packages/core/src/`                                              "," Sessions, failures, diagnostics, stores, history. No DOM or framework APIs    "]}
+{"type":"row","cells":[" DOM runtime            "," `packages/dom/src/`                                               "," Imperative DOM builders, `setChildren`, `keyedList`, `Scope`, `signals`       "]}
+{"type":"row","cells":[" Design system          "," `packages/ui/`, `example/src/design_system/`                      "," Visual tokens, layout, accessible controls with `.update()` handles; branding "]}
+{"type":"row","cells":[" Domain                 "," `example/src/features/*/domain/`                                  "," Pure models and state rules. No DOM, no platform APIs                         "]}
+{"type":"row","cells":[" Application (reserved) "," `example/src/features/*/application/`, `example/src/application/` "," Business operations over domain rules, never concrete adapters                "]}
+{"type":"row","cells":[" Infrastructure         "," `example/src/features/*/infrastructure/`                          "," API adapters, persistence, repository reconciliation                          "]}
+{"type":"row","cells":[" Services (reserved)    "," `example/src/services/`                                           "," Service clients and modules supplied to the app (`.js`/`.mjs`)                "]}
+{"type":"row","cells":[" App controls           "," `example/src/controls/`, `example/src/features/*/controls/`       "," Controls only this app needs, built with `el`, with their own stylesheets     "]}
+{"type":"row","cells":[" Presentation           "," `example/src/features/*/presentation/`                            "," Scoped screens composing `ui` controls and updating existing nodes            "]}
+{"type":"row","cells":[" Composition            "," `example/src/app/`, `example/src/main.mjs`                        "," Service creation, repository scoping, `SessionGate`, routing, root `mount()`  "]}
+{"type":"row","cells":[" Localization           "," `example/src/l10n/`                                               "," Labels and safe failure-to-text mapping                                       "]}
+{"type":"break"}
+{"type":"columns","cells":[" Layer          "," May import                                                                 "," Checked `dom` symbols / External packages                                                            "]}
+{"type":"alignment","cells":[" -------------- "," -------------------------------------------------------------------------- "," ---------------------------------------------------------------------------------------------------- "]}
+{"type":"row","cells":[" core           "," core                                                                       "," none                                                                                                 "]}
+{"type":"row","cells":[" dom            "," dom                                                                        "," none                                                                                                 "]}
+{"type":"row","cells":[" ui             "," dom, ui                                                                    "," any `dom` symbol; no external packages                                                               "]}
+{"type":"row","cells":[" domain         "," core, domain                                                               "," none                                                                                                 "]}
+{"type":"row","cells":[" application    "," core, domain, application                                                  "," none                                                                                                 "]}
+{"type":"row","cells":[" infrastructure "," core, domain, infrastructure, services                                     "," none                                                                                                 "]}
+{"type":"row","cells":[" presentation   "," core, dom, ui, domain, application, presentation, controls, services, l10n "," `createEmitter`, `createSignal`, `keyedList`, `setChildren`, `shallowEqual`                          "]}
+{"type":"row","cells":[" composition    "," everything                                                                 "," `createEmitter`, `createScope`, `createSignal`, `createSlot`, `mount`, `setChildren`, `shallowEqual` "]}
+{"type":"row","cells":[" controls       "," dom, ui, controls                                                          "," any `dom` symbol; markup allowed                                                                     "]}
+{"type":"row","cells":[" services       "," core, services                                                             "," none; platform globals allowed                                                                       "]}
+{"type":"row","cells":[" design         "," ui, design                                                                 "," none                                                                                                 "]}
+{"type":"row","cells":[" l10n           "," core, l10n                                                                 "," none                                                                                                 "]}
+{"type":"break"}
+{"type":"heading","level":2,"space":" ","title":"Composition plugins"}
+{"type":"break"}
+{"type":"text","text":"The [production plugin contract](guide.md#production-plugin-contract) owns the auth, persistence,"}
+{"type":"text","text":"transport and recovery adapters. `example/src/app/StarterRoot.mjs` selects their implementations"}
+{"type":"text","text":"once. Core and UI do not import service adapters. Feature infrastructure owns payload validation and"}
+{"type":"text","text":"reconciliation; a production backend owns authorization and its durable database. Guest mode keeps"}
+{"type":"text","text":"the same lifetime boundary; memory mode keeps the same persistence contract; HTTP mode keeps the"}
+{"type":"text","text":"same repository contract. The local sample app cannot prove production authentication."}
+{"type":"break"}
+{"type":"heading","level":2,"space":" ","title":"Lifecycle and session rules"}
+{"type":"break"}
+{"type":"item","indent":"","marker":"-","space":" ","text":"**Session boundary:** `SessionCoordinator` owns account identity and revokes expired handles"}
+{"type":"text","text":"  synchronously on account switch or sign-out."}
+{"type":"item","indent":"","marker":"-","space":" ","text":"**SessionGate:** Disposes the previous child `Scope` and replaces the slot on every session key"}
+{"type":"text","text":"  change, tearing down all private state (local drafts, route state, repositories, listeners)"}
+{"type":"text","text":"  deterministically on every switch."}
+{"type":"item","indent":"","marker":"-","space":" ","text":"**Presentation guards:** Repository snapshots check `raw?.sessionKey === session.key` so one"}
+{"type":"text","text":"  account can never render another's state, and repositories check `session.isActive` after every"}
+{"type":"text","text":"  async transition."}
+{"type":"item","indent":"","marker":"-","space":" ","text":"**Scope & DOM guarantees:** `Scope` owns event listeners, store subscriptions (re-checking disposal immediately after `register()`), `timeout`, `interval`, `raf`, and `AbortSignal`. Signal updates run through a single cycle-guarded drain so feedback loops throw cleanly without poisoning subsequent updates. `mount()` and `unmount()` always clear the mount container even when cleanup throws. `setChildren` removes unretained nodes first and does not detach children it leaves in place (including content retained during `AsyncContent` loading transitions), but a reorder can move nodes and drop focus; `keyedList` updates retained rows, disposes removed rows, and uses a state-preserving move or best-effort focus and selection restoration on reorder; interactive controls mutate existing DOM inputs in place (`setInputValue`) instead of recreating them; `svg()` constructs elements in `SVG_NS`."}
+{"type":"item","indent":"","marker":"-","space":" ","text":"**State to DOM:** Views are built once and kept current with `scope.bind(store, select, apply)`, one binding per slice shown, or with change events from `createEmitter()` and a targeted update of the one row or cell. No shared render function enumerates the views."}
+{"type":"item","indent":"","marker":"-","space":" ","text":"**Boundary & zero-dep checks:** `tool/check_boundaries.mjs` rejects any `package.json`, `package-lock.json`, `node_modules`, external/bare package specifier, or private cross-package import past `index.mjs`/`testing.mjs`, tracks lexical scope for platform globals, enforces `domSymbols`, blocks element creation and HTML/style/class mutation outside `packages/dom`, `packages/ui` and `controls`, and refuses `addEventListener` (except on an abort signal) and assignments such as `node.onclick = f` outside `packages/dom`, `packages/core`, infrastructure and services, because a `Scope` owns every other listener. Every HTML page must load its code and styles from files in this repository: inline scripts, import maps, `on…=` handlers, `<style>` and `style=` are refused."}
+{"type":"break"}
+{"type":"heading","level":2,"space":" ","title":"How views update and clean up"}
+{"type":"break"}
+{"type":"heading","level":3,"space":" ","title":"Update only what changed"}
+{"type":"break"}
+{"type":"text","text":"The [counter](../example/src/controls/Counter.mjs) builds its button and output once. The button"}
+{"type":"text","text":"changes the count; only the output’s text is updated. Here is the binding from that example:"}
+{"type":"break"}
+{"type":"startCode","indent":"","marker":"```","language":"js"}
+{"type":"code","text":"scope.bind("}
+{"type":"code","text":"  count,"}
+{"type":"code","text":"  (n) => n,"}
+{"type":"code","text":"  (n) => {"}
+{"type":"code","text":"    value.textContent = String(n);"}
+{"type":"code","text":"  },"}
+{"type":"code","text":");"}
+{"type":"endCode","marker":"```"}
+{"type":"break"}
+{"type":"text","text":"The second argument selects what the output needs. The last argument applies it now and again"}
+{"type":"text","text":"when that selection changes. Disposing the scope stops the binding. If an apply throws, the"}
+{"type":"text","text":"binding tears down its subscription and propagates the error. Use `scope.bindScoped` if an"}
+{"type":"field","key":"apply starts work that must be replaced","space":" ","value":"its third argument is a child scope for that update,"}
+{"type":"text","text":"and it may return a disposer. Both are cleaned up before the next changed selection or when"}
+{"type":"text","text":"the binding ends. Reentrant notifications finish the current apply before applying the newest"}
+{"type":"text","text":"selection."}
+{"type":"break"}
+{"type":"heading","level":3,"space":" ","title":"Keep a row when it moves"}
+{"type":"break"}
+{"type":"text","text":"The [task list](../example/src/features/tasks/presentation/TaskScreens.mjs) gives each row a"}
+{"type":"field","key":"key","space":" ","value":"the task ID. Its binding calls `rows.update(tasks)` with the current order. If task A moves"}
+{"type":"text","text":"below task B, the list moves A’s existing row rather than building a new one. If A is deleted,"}
+{"type":"text","text":"the list removes that row and disposes its resources. The screen registers `rows.dispose()`"}
+{"type":"text","text":"with its own scope so the list also cleans up when the screen closes."}
+{"type":"break"}
+{"type":"heading","level":3,"space":" ","title":"Stop updates when a view goes away"}
+{"type":"break"}
+{"type":"text","text":"On account switch, [SessionGate](../example/src/app/SessionGate.mjs) removes the previous view"}
+{"type":"text","text":"and disposes its child scope before creating the next one. The old account’s draft belongs to"}
+{"type":"text","text":"that removed screen. Its registered listeners and subscriptions stop with it instead of"}
+{"type":"text","text":"continuing to feed the new view."}
+{"type":"break"}
+{"type":"heading","level":3,"space":" ","title":"DOM and lifecycle reference"}
+{"type":"break"}
+{"type":"text","text":"`packages/dom` builds and updates real browser DOM nodes directly, paired with explicit cleanup"}
+{"type":"text","text":"scopes:"}
+{"type":"break"}
+{"type":"item","indent":"","marker":"-","space":" ","text":"`el(tag, props, ...children)` / `svg(tag, props, ...children)` / `createSlot()` / `fragment()` / `nextId()` — build real HTML/SVG elements with attributes, CSS custom properties, datasets, and listeners."}
+{"type":"item","indent":"","marker":"-","space":" ","text":"`setChildren(parent, ...children)` / `setAttr()` / `setStyle()` / `setInputValue()` — update attributes, styles, values, or children on existing nodes. Retaining a child in place avoids detaching it; reordering children can move a focused node and drop focus."}
+{"type":"item","indent":"","marker":"-","space":" ","text":"`keyedList(container, keyOf, createRow)` — updates retained rows and disposes removed rows. Duplicate keys are refused before mutation, all removed row disposers run even when one throws, and reordering uses the browser's state-preserving move on connected parents when available; otherwise it attempts to restore focus and text selection."}
+{"type":"item","indent":"","marker":"-","space":" ","text":"`createScope()` — hierarchical teardown (`onCleanup`, `listen`, `subscribe`, `child`, `dispose`) to release registered listeners, timers, and store subscriptions at teardown."}
+{"type":"item","indent":"","marker":"-","space":" ","text":"`createSignal(initial)` / `batch(fn)` — minimal observable values with batched signal notification. Core's `createStore` is a separate synchronous store: each changed set notifies immediately, even in a DOM `batch`; neither requires the other."}
+{"type":"item","indent":"","marker":"-","space":" ","text":"`scope.bind(store, select, apply, equals?)` — keeps existing DOM in step with one slice of a store: applies now, again only when the selection changes, and stops with the scope. Each view binds what it shows, so no shared render function has to remember every view. `shallowEqual` is the comparison for selections that build an array or object."}
+{"type":"item","indent":"","marker":"-","space":" ","text":"`createEmitter()` — change events for updates that are not a single value; `scope.subscribe(emitter.subscribe, listener)` passes the event through. `keyedList(...).get(key)` returns one live row for a targeted update."}
+{"type":"item","indent":"","marker":"-","space":" ","text":"`mount(container, (scope) => node)` — mounts an imperative root view and returns `{ unmount }`."}
+{"type":"item","indent":"","marker":"-","space":" ","text":"`packages/dom/src/testing.mjs` — `render()` and `cleanup()` test helpers for browser tests."}
